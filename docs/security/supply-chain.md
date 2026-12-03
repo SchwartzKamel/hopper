@@ -5,7 +5,6 @@
 > assumptions so they can be audited.
 
 **Status:** Canonical
-**Last updated:** 2026-04-22
 **Owner:** Newman (security) + Jerry (dependency upgrades) + Mr. Lippman
 (release mechanics).
 
@@ -15,9 +14,9 @@
 
 | Layer | Source | Pinning | Verification |
 |---|---|---|---|
-| Base container image | `mcr.microsoft.com/dotnet/runtime-deps:10.0-alpine` | **Digest** (`sha256:...` in `Dockerfile.v2:80`) | Tag-mutation resistant |
-| .NET SDK (build) | `mcr.microsoft.com/dotnet/sdk:10.0-alpine` | Digest-pinned in `Dockerfile.v2` build stage | Re-pinned on SDK upgrades |
-| NuGet packages | `nuget.org` (default feed) | `Version="x.y.z"` in csproj (exact, not range) | Restore-time hash check |
+| Base container image | `mcr.microsoft.com/dotnet/runtime-deps:10.0-alpine` | Digest in the root [Dockerfile](../../Dockerfile) | A change to the upstream tag does not change this pin |
+| .NET SDK (build) | `mcr.microsoft.com/dotnet/sdk:10.0-alpine` | Digest in the build stage of the same Dockerfile | Re-pinned on SDK upgrades |
+| NuGet packages | `nuget.org` (default feed) | Versions declared in the CLI project | Resolved dependency inventory in the release SBOM |
 | GitHub Actions | `@<commit-sha>` comment-annotated | **SHA-pinned**, not `@v4` float | Dependabot + manual review |
 | SBOM generator | `CycloneDX.NET` via `dotnet tool restore` | `.config/dotnet-tools.json` lock | Reproducible from tag |
 
@@ -25,16 +24,11 @@
 
 ## 2. NuGet -- transitive pinning
 
-`dotnet restore` reads `PackageReference` entries in
-`azureopenai-cli-v2/AzureOpenAI_CLI_V2.csproj`. We commit **exact versions**
-(e.g. `Version="2.1.0"`, not `Version="2.*"`). This gives:
-
-- **Deterministic top-level resolution.** Same csproj → same top-level
-  packages, always.
-- **Transitives resolved at restore time.** The restore picks the highest
-  compatible version the direct deps need. Transitive drift is possible
-  between restores **if an upstream dep publishes a new compatible
-  patch**.
+`dotnet restore` reads the `PackageReference` entries in the
+[CLI project](../../azureopenai-cli/AzureOpenAI_CLI.csproj). A version
+in the project is not a lockfile for the resolved dependency graph.
+Use the [SBOM from the exact Hopper release](sbom.md) when reviewing
+what the release build resolved.
 
 To eliminate transitive drift entirely, enable the lockfile:
 
@@ -47,10 +41,8 @@ To eliminate transitive drift entirely, enable the lockfile:
 ```
 
 When enabled, `packages.lock.json` pins every transitive dep by exact
-version + content hash. Until then, the **SBOM emitted at release time**
-(see [`docs/security/sbom.md`](./sbom.md)) is the canonical record of the
-exact transitive closure that shipped. Reconstruction from the SBOM is
-supported.
+version and content hash. An SBOM records what was resolved; it does not
+make future restores reproduce those bytes.
 
 ### Direct NuGet dependencies (v2, as of 2026-04-22)
 
@@ -84,48 +76,22 @@ For the full transitive closure, pull the SBOM from the release.
 
 ## 4. Build provenance
 
-Each tagged release emits a **SLSA v1 build-provenance attestation** via
-GitHub's `actions/attest-build-provenance@e8998f9` (pinned by SHA in
-`.github/workflows/release.yml:103, 287`). The attestation binds:
+The [release workflow](../../.github/workflows/release.yml) attests each Hopper archive
+and the OCI image digest. The attestation ties the subject digest to the build workflow
+and source commit. A matching checksum alone does not identify who built an artifact.
 
-- Subject: the release artifact (`*.tar.gz`, `*.zip`).
-- Builder: `github-hosted-runner` executing `release.yml`.
-- Source: the git SHA of the tagged commit.
-
-Verify with:
-
-```bash
-gh attestation verify az-ai-v2-2.0.4-linux-musl-x64.tar.gz \
-    --owner SchwartzKamel
-```
-
-This is the primary integrity guarantee for release artifacts. The
-attestation does **not** cover the SBOM file itself -- see
-[`docs/security/sbom.md`](./sbom.md) §5.
-
-No Sigstore `cosign` keyless signing is wired in yet; the GitHub-native
-attestation (backed by Sigstore under the hood) is the only provenance
-story today. Adding a `cosign sign` step is tracked as follow-on work.
+Follow [Verifying releases](../verifying-releases.md) for the archive and image commands
+and the expected signer before and after the repository rename. The [CycloneDX SBOM](sbom.md)
+ships alongside its archive but is not separately attested.
 
 ---
 
 ## 5. Base-image hygiene
 
-- **Pinned by digest,** not by tag. See `Dockerfile.v2:80`.
-- **Rebuild cadence:** weekly in CI (not release-tied), plus immediately
-  after an Alpine or .NET security advisory.
-- **Update flow:**
-
-  ```bash
-  # 1. resolve the new digest for the intended tag
-  docker buildx imagetools inspect mcr.microsoft.com/dotnet/runtime-deps:10.0-alpine
-  # 2. update Dockerfile.v2:80 with the new @sha256:...
-  # 3. rebuild, rescan (Trivy), open PR
-  ```
-
-`mcr.microsoft.com` is owned by Microsoft and served via Azure Front Door;
-tag mutation would require control of that infrastructure. Pinning by
-digest is belt + suspenders.
+Check the `FROM` lines in the [Dockerfile](../../Dockerfile) at the release
+tag. To update a base, review the new Microsoft image digest, change the
+pin in a PR, then rebuild and review the [CI image scan](../../.github/workflows/ci.yml).
+Ship changed image bytes in a new Hopper release; don't rebuild over a published version.
 
 ---
 
@@ -134,9 +100,9 @@ digest is belt + suspenders.
 - **All third-party actions pinned by commit SHA** with a `# v<tag>`
   comment. See `.github/workflows/ci.yml` and `release.yml` -- every `uses:`
   line is pinned.
-- **Workflow permissions:** least-privilege at the job level (`contents:
-  read` by default; `contents: write` + `id-token: write` only on the
-  release job for attestation signing).
+- **Release permissions:** `contents: read` by default. The binary and image jobs
+  receive attestation permissions, the image job can publish packages, and the
+  final release job can upload assets. See the [workflow](../../.github/workflows/release.yml).
 - **Dependabot:** enabled for `github-actions` ecosystem to flag action
   version drift.
 
@@ -150,7 +116,8 @@ registry outage with substitutions, malicious workflow run):
 1. **Treat it as a security incident.** Open a private advisory per
    [`SECURITY.md` § 8](../../SECURITY.md#8-reporting-vulnerabilities).
 2. **Capture the SBOM** of the last-known-good release and the suspect
-   release. Diff them. That diff **is** the exposure.
+   release. Compare components and investigate changes; an SBOM diff alone
+   does not establish exposure.
 3. **Rotate release tokens** (`GITHUB_TOKEN` scope review; NuGet.org API
    keys if we ever publish packages).
 4. **Document in [`cve-log.md`](./cve-log.md).** Even a false alarm
@@ -163,9 +130,9 @@ registry outage with substitutions, malicious workflow run):
 | ID | Risk | Compensating control | Owner |
 |---|---|---|---|
 | S-1 | NuGet lockfile not enforced; transitive drift between restores | SBOM at release is canonical | Jerry |
-| S-2 | No Sigstore `cosign` signature on binaries | `attest-build-provenance` covers binaries | Newman |
+| S-2 | No separate `cosign` signature on executables | GitHub build provenance covers the containing archives | Newman |
 | S-3 | Container SBOM not published | Binary SBOMs + Trivy report in CI | Newman |
-| S-4 | No private NuGet mirror | Pinned exact versions + CI Trivy gate | Jerry + Newman |
+| S-4 | No private NuGet mirror | Reviewed dependency updates and CI vulnerability reports | Jerry + Newman |
 | S-5 | No nuget.org-upstream takeover detection between Trivy runs | Incident-response flow (§7) | Newman |
 
 ---

@@ -1,17 +1,11 @@
-# Docker Image Hardening
+# Docker Image Hardening (historical v1 audit)
 
 > *The image is the primary distribution surface. Every CVE in a base
 > layer is our problem.* -- Newman, S02E14 *The Container*.
 
-**Status:** Canonical
-**Last updated:** 2026-04 (S02E14)
-**Audience:** maintainers cutting releases, downstream operators
-auditing the image, security reviewers running the
-[`hardening-checklist`](../security/hardening-checklist.md).
-
-This page is the one-pager for the hardening posture of `Dockerfile`
-(v1, the shipping image). It explains *what* is hardened, *why* each
-choice was made, and *how* to verify the posture has not regressed.
+**Status:** Historical snapshot of the v1 Dockerfile, audited in April 2026 (S02E14).
+For the current `ghcr.io/schwartzkamel/hopper` image, see the [image tag and digest policy](../release/ghcr-tag-lifecycle.md)
+and the [shipping Dockerfile](../../Dockerfile). The settings and measurements below describe the v1 image, not Hopper.
 
 ## Posture summary
 
@@ -72,12 +66,7 @@ NuGet, MSBuild). The runtime stage is `runtime-deps:10.0-alpine`
 (~12 MB) and inherits **nothing** from the build stage except the
 single `COPY --from=build` line that pulls the published binary. There
 is no `dotnet`, no `nuget`, no `msbuild`, no compiler in the shipped
-image. Verify with:
-
-```bash
-docker run --rm --entrypoint sh azure-openai-cli:test -c 'command -v dotnet || echo absent'
-# expect: absent
-```
+image. See the [v1 build-tool check](#3-confirm-no-build-tools-in-the-final-image) for the local audit command.
 
 ### 4. Minimize the apk surface and catch up CVEs
 
@@ -99,8 +88,8 @@ path.
 
 ### 6. `HEALTHCHECK NONE` is intentional
 
-This image runs as `docker run --rm azure-openai-cli "your prompt"`
-and exits within seconds. A `HEALTHCHECK CMD` would either fire after
+The v1 image handled one prompt per invocation and exited within seconds.
+A `HEALTHCHECK CMD` would either fire after
 the process has already exited (always unhealthy) or spawn a child
 `dotnet --info` per interval (wasted CPU, no signal). Explicit `NONE`
 overrides any HEALTHCHECK that a future base-image bump might
@@ -135,10 +124,10 @@ runtime via `--env-file` or `-e`, never via the build context. Three
 allowlist exceptions (`!LICENSE`, `!NOTICE`, `!THIRD_PARTY_NOTICES.md`)
 let the legal-attribution copy succeed despite the broad `*.md` block.
 
-## How to verify the posture
+## Verification procedure (v1 only)
 
-Run all five checks before cutting a release. Any failure is a
-release-blocker.
+These five checks describe the release gate in the v1 source tree. `azure-openai-cli:audit` below is the local tag
+from the audit build, not a published image to pull.
 
 ### 1. Build the image
 

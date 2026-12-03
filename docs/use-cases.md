@@ -1,85 +1,49 @@
-# Azure OpenAI CLI -- Use Cases
+# Hopper recipes
 
-> Index of mode-by-mode recipes. Pick the mode you need, jump to the deep
-> dive, and come back if your workflow spans more than one.
+For your [first Azure reply](../README.md#first-run), configure the resource endpoint and key, and select the deployment by the name you gave it in Azure.
+See [Azure setup and troubleshooting](prerequisites.md) for environment variables. Normal chat checks for the Azure endpoint and key even when the request goes to [GitHub Copilot](../README.md#github-copilot) or a [local model](README.md#run-a-model-on-your-machine).
 
-## Prerequisites
+## Extract a ticket ID for a script
 
-Set the three required env vars before running any example -- see
-[`prerequisites.md`](prerequisites.md) (single source of truth):
-`AZUREOPENAIENDPOINT`, `AZUREOPENAIAPI`, `AZUREOPENAIMODEL`.
+In a POSIX shell, pipe the text to Hopper and pass the instruction separately:
 
-```bash
-hopper "Explain quantum tunnelling in one sentence"        # standard
-echo "teh quik brown fox" | hopper --raw --system "Fix spelling"
-hopper --agent "What files are in /var/log?"               # agent
-hopper --ralph --validate "pytest" "Fix the failing test"  # autonomous loop
-hopper --persona security "Audit Tools/WebFetchTool.cs"    # named persona
+```sh
+printf '%s\n' 'Please track the fix in DOC-42.' |
+  hopper --raw --system 'Return only the ticket ID.'
 ```
 
-Cost-check any prompt without spending a token:
+Example reply: `DOC-42`. `--raw` writes the reply to standard output without adding decoration or a trailing newline.
 
-```bash
-hopper --estimate --model gpt-4o "$(cat big-prompt.txt)"
-# → {"model":"gpt-4o","input_tokens":…, "estimated_usd":…}
+## Estimate a prompt without sending it
+
+```sh
+hopper --estimate --model gpt-4o-mini "Explain how a lighthouse lens works."
 ```
 
----
+Look for `NO API CALL MADE`, followed by the estimated input tokens and cost. This needs no credentials and returns no model reply. See [budgeting model calls](cost-optimization.md).
 
-## Modes at a glance
+## Save an image
 
-| Mode              | Flag(s)                      | Model can call tools? | Autonomous loop? | Memory    | Primary guide                                                                 |
-|-------------------|------------------------------|:---------------------:|:----------------:|-----------|-------------------------------------------------------------------------------|
-| **Standard**      | *(default)*                  | ❌ No | ❌ No | ❌ No | [`use-cases-standard.md`](use-cases-standard.md)                              |
-| **Raw**           | `--raw`                      | ❌ No | ❌ No | ❌ No | [`use-cases-standard.md`](use-cases-standard.md) (§ `--raw`)                  |
-| **Agent**         | `--agent` [`--tools`]        | ✅ (6 built-ins)      | ❌ No | ❌ No | [`use-cases-agent.md`](use-cases-agent.md)                                    |
-| **Ralph**         | `--ralph` [`--validate`]     | ✅ (implies `--agent`)| ✅ Yes | ❌ No | [`use-cases-ralph-squad.md`](use-cases-ralph-squad.md) (Part 1)               |
-| **Persona/Squad** | `--persona <name\|auto>`     | ✅ (per persona)      | ❌ (unless `--ralph`) | ✅ (`.squad/`) | [`persona-guide.md`](persona-guide.md) + [`use-cases-ralph-squad.md`](use-cases-ralph-squad.md) (Part 2) |
+Keep the Azure endpoint and key configured. Set `AZURE_IMAGE_MODEL` to the name of an image-capable deployment, not a text-only deployment. For Foundry, configure its endpoint and credentials and include that name in `AZURE_FOUNDRY_MODELS`.
 
-Config, Espanso/AHK integration, pipelines, Docker, and the security sandbox
-are cross-mode -- see [`use-cases-config-integration.md`](use-cases-config-integration.md).
+```sh
+hopper --image --output lighthouse.png "A lighthouse in fog, drawn in ink"
+```
 
-Shared flags that apply to most modes: `--json`, `--raw`, `--system`,
-`--temperature`, `--max-tokens`, `--timeout`, `--model`, `--schema`,
-`--estimate`, `--telemetry`.
+On success, Hopper saves `lighthouse.png` in the current directory and prints `lighthouse.png` on standard output. For clipboard and base64 output, see [image generation](../README.md#image-generation).
 
----
+## Choose a guide
 
-## What's new in v2
+| I want to... | Start here |
+|---|---|
+| Pipe text or parse a reply as JSON | [Standard chat and output formats](use-cases-standard.md). |
+| Let a model use just the tools I select | [Agent mode and tool selection](use-cases-agent.md). Choose a model that supports tool calls. |
+| Retry a task until my test passes | [Ralph validation loops](use-cases-ralph-squad.md). Supply the test command with `--validate`. |
+| Reuse a role with its own tools and history | [Squads and personas](persona-guide.md). Start in the project directory with `hopper --squad-init`. |
+| Insert replies into another application | [Espanso and AutoHotkey](espanso-ahk-integration.md). Try your prompt in a terminal first. |
+| Configure aliases or automate a pipeline | [Configuration reference](config-reference.md) and [pipeline recipes](use-cases-config-integration.md). |
+| Use Git hooks, plugins, or Model Context Protocol (MCP) tool servers | [Git and agent integration recipes](use-cases-git-and-agent-interop.md). |
 
-The 2.0.0 release adds nine flags and wires `--persona` end-to-end. Full
-rundown in [`migration-v1-to-v2.md`](migration-v1-to-v2.md) §1. Headline
-additions (also listed in `hopper --help`):
+## What's new in v2?
 
-- `--json` -- machine-readable errors and estimator output.
-- `--version --short` -- bare semver (`2.0.0`), for packaging scripts.
-- `--schema <json>` -- capture a JSON schema (wire enforcement deferred to 2.1.x).
-- `--max-rounds <n>` -- agent tool-call cap; default 5, range 1-20.
-- `--config <path>` and `--config set/get/list/reset/show` -- alternate-path
-  overrides and CRUD for persisted preferences.
-- `--completions <bash|zsh|fish>` -- shell completion scripts on stdout.
-- `--models` / `--list-models` / `--current-model` / `--set-model
-  <alias>=<deployment>` -- model-alias management, persisted to
-  `~/.azureopenai-cli.json`.
-- `--telemetry` (or `AZ_TELEMETRY=1`) -- opt-in OTel + cost events on stderr.
-- `--estimate` / `--dry-run-cost` / `--estimate-with-output <n>` -- predicted
-  USD without an API call. Short-circuits before credential resolution.
-- `--persona <name|auto>` -- now fully wired via `SquadCoordinator` + memory.
-
----
-
-## Pick your starting point
-
-- **Just want to prompt a model?** → [`use-cases-standard.md`](use-cases-standard.md)
-- **Need the model to run shell/file/web tools?** → [`use-cases-agent.md`](use-cases-agent.md)
-- **Building Git hooks, CI gates, custom plugins, or MCP agent workflows?** → [`use-cases-git-and-agent-interop.md`](use-cases-git-and-agent-interop.md)
-- **Building an autonomous fix-until-green loop?** → [`use-cases-ralph-squad.md`](use-cases-ralph-squad.md) Part 1
-- **Want named AI teammates with persistent memory?** → [`persona-guide.md`](persona-guide.md)
-- **Setting up Espanso, AHK, or model aliases?** → [`use-cases-config-integration.md`](use-cases-config-integration.md)
-- **Upgrading from v1.9.x?** → [`migration-v1-to-v2.md`](migration-v1-to-v2.md)
-- **Wrangling token spend?** → [`cost-optimization.md`](cost-optimization.md)
-
----
-
-*Azure OpenAI CLI -- v2.0.0. See [`CHANGELOG.md`](../CHANGELOG.md) for the
-currently released version.*
+For the original v2 changes, see the [v2 release notes](release-notes-v2.0.0.md#new-features) and [v1 migration guide](migration-v1-to-v2.md). For changes since then, read the [changelog](../CHANGELOG.md); `hopper --help` lists the flags in your installed binary.

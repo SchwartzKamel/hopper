@@ -469,7 +469,7 @@ In firewall-restricted environments, allowlist:
 | `dotenv.net` | 3.1.2 | `.env` file parser |
 | `OpenTelemetry` (+ `Api`, `Exporter.OpenTelemetryProtocol`) | 1.15.2 | Opt-in telemetry (OTLP) |
 
-### Legacy Dependencies (v1, 1.8.x / 1.9.x maintenance)
+### Historical dependencies (v1, 1.8.x / 1.9.x)
 
 | Package | Version | Purpose |
 |---|---|---|
@@ -545,22 +545,10 @@ report it responsibly.
 
 ### Supported Versions
 
-The **v2 line** (Microsoft Agent Framework rebuild) is current and receives
-full security support. The **v1 line** (handrolled loop) is in
-security-only maintenance through **2026-10-22** (six months post-v2.0.4
-cutover) to give operators a bounded window to migrate; no v1 feature work
-will be accepted. Older lines are unsupported.
-
-| Version | Status | Support policy |
-|---|---|---|
-| `2.2.x` (current -- v2.2.0 rolling) | ✅ Active | Full security + feature support. All new fixes land here first. |
-| `2.1.x` | ⚠️ Maintenance | Security-only patches through **2026-10-22**. No new features. Critical fixes backported on a best-effort basis. |
-| `2.0.x` | ❌ End of life | Please upgrade. No patches will be issued. |
-| `< 2.0` | ❌ Unsupported | Please upgrade. No patches will be issued. |
-
-After 2026-10-22, v1 moves to end-of-life and will receive no further
-patches, regardless of severity. Migration guide:
-[`docs/migration-v1-to-v2.md`](docs/migration-v1-to-v2.md).
+Hopper is the only current release. Use the [latest stable version](https://github.com/SchwartzKamel/hopper/releases/latest)
+for security fixes, and include `hopper --version --short` in a report. A current install can still be invoked as
+`az-ai`; that name does not identify a separate supported product. If you have an older v1 installation, see the
+[migration guide](docs/migration-v1-to-v2.md).
 
 ### How to Report
 
@@ -1131,17 +1119,21 @@ Release tags (`v*`) should be protected to prevent retroactive tag hijacking:
 
 ### Supply-Chain Attestations
 
-Release artifacts (binaries and GHCR container image) are published with
+Release artifacts (binary archives and the GHCR container image) are published with
 [SLSA build provenance](https://slsa.dev/) via `actions/attest-build-provenance`.
-Verify a downloaded binary with:
+For example, verify the downloaded Linux x64 archive **before extracting it**:
 
 ```bash
-gh attestation verify <artifact> --owner SchwartzKamel
+gh attestation verify hopper-2.4.0-linux-x64.tar.gz --owner SchwartzKamel \
+  --signer-workflow SchwartzKamel/azure-openai-cli/.github/workflows/release.yml \
+  --source-ref refs/tags/v2.4.0
 ```
 
 Use `--owner SchwartzKamel`, not `--repo`. Attestations for every release up to v2.4.0 name the repository as it was before the rename (`SchwartzKamel/azure-openai-cli`), so `--repo SchwartzKamel/hopper` fails for them, while `--owner` verifies old and new releases alike.
 
-SBOMs (CycloneDX JSON) are attached to each release alongside the binaries.
+Check the signing workflow and tag in the result. [Verifying releases](docs/verifying-releases.md)
+shows which signer to expect and how to verify an image by digest. Each archive has a matching CycloneDX
+SBOM; the SBOM is not individually attested.
 
 ---
 

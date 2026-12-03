@@ -1,123 +1,33 @@
-# SBOM -- Software Bill of Materials
+# Hopper's software bill of materials (SBOM)
 
-> *Hello. Newman.* If a CVE hits tomorrow, the SBOM is the receipt that
-> proves whether you were exposed. Keep it current. Keep it reachable.
+Each Hopper binary archive on [Releases](https://github.com/SchwartzKamel/hopper/releases) has a matching `hopper-<version>-<rid>.sbom.json`. This CycloneDX document lists the .NET dependencies the tool found for that build. Use the SBOM for **your release**, not the dependency list on `main`, to investigate an advisory.
 
-**Status:** Canonical
-**Last updated:** 2026-04-22
-**Owner:** Newman (Security & Compliance Inspector) · coordinates with Jerry
-on dependency upgrades and Mr. Lippman on release packaging.
+## Find the matching SBOM
 
----
+For the Linux x64 glibc archive `hopper-2.4.0-linux-x64.tar.gz`, for example:
 
-## 1. What ships
+```sh
+gh release download v2.4.0 --repo SchwartzKamel/hopper --pattern 'hopper-2.4.0-linux-x64.sbom.json'
+jq -r '.components[] | [.name, .version] | @tsv' hopper-2.4.0-linux-x64.sbom.json
+```
 
-The v2 release pipeline emits a **CycloneDX JSON SBOM per RID** alongside
-each release artifact. Ground truth:
+Replace the version and platform together. The [artifact inventory](../release/artifact-inventory.md) identifies the other archive names. Compare the component name and version against the advisory; presence in the SBOM is evidence to investigate, not proof the vulnerable code is reachable.
 
-| Stage | Workflow step | Output |
-|---|---|---|
-| Tagged release, per-RID binary | `.github/workflows/release.yml:95-102` (`dotnet dotnet-CycloneDX ...`) | `az-ai-v2-<version>-<rid>.sbom.json` |
-| Tagged release, per-RID artifact dist | `.github/workflows/release.yml:277-287` | same filename, uploaded to the release |
-| Docker image | Trivy produces a CycloneDX report inline in CI (not yet archived) | CI log artifact only -- see §5 |
+## What the release proves
 
-Generator: [`CycloneDX .NET`](https://github.com/CycloneDX/cyclonedx-dotnet),
-invoked via `dotnet tool restore` + `dotnet dotnet-CycloneDX` against the
-v2 csproj (`azureopenai-cli-v2/AzureOpenAI_CLI_V2.csproj`).
+The [release workflow](../../.github/workflows/release.yml) runs the pinned `dotnet-CycloneDX` tool against `azureopenai-cli/AzureOpenAI_CLI.csproj` for each archive build. It publishes the resulting JSON next to the archive. Release provenance covers the **archive and the OCI image digest**. It does **not** separately attest the SBOM. The binary SBOM is not an inventory of the container's operating-system packages.
 
-Format: **CycloneDX 1.4 JSON**. Contains every transitive `PackageReference`
-resolved by `dotnet restore`, with version pin, license metadata, and
-package hash.
+See [Verifying releases](../verifying-releases.md) for archive checksums and signing workflows. CI's [container scan](../../.github/workflows/ci.yml) reports vulnerabilities; it does not publish an image SBOM on the release.
 
----
+## Compare with a tagged checkout
 
-## 2. Where to find it
+From a clean checkout of the **same tag**, with the .NET 10 SDK:
 
-| Who | Where |
-|---|---|
-| Release consumers | [GitHub Releases](https://github.com/SchwartzKamel/hopper/releases) → pick your tag → download `*.sbom.json` next to the binary |
-| Auditors | `gh release download <tag> --pattern '*.sbom.json'` -- or pull the release `artifacts/*.sbom.json` via the API |
-| Local developers | `cd azureopenai-cli-v2 && dotnet tool restore && dotnet dotnet-CycloneDX AzureOpenAI_CLI_V2.csproj -o . -f sbom.json --output-format Json` |
-| CI (non-release) | Trivy runs on every PR (`.github/workflows/ci.yml:119`) and reports CVEs at build time; it does not publish the SBOM outside the CI log |
-
-Canonical filename pattern: `az-ai-v2-<version>-<rid>.sbom.json`
-(e.g. `az-ai-v2-2.0.4-linux-musl-x64.sbom.json`).
-
----
-
-## 3. Freshness policy
-
-| Trigger | Action | SLO |
-|---|---|---|
-| Any `PackageReference` change in a csproj | Rebuild + republish SBOM with next release | Next tag |
-| Tagged release | Fresh SBOM **must** be attached to the release | Release gate -- Mr. Lippman enforces |
-| Advisory against a listed package | Diff SBOM against affected versions; open advisory in [`cve-log.md`](./cve-log.md) | 48 h acknowledgment, per `SECURITY.md` §8 |
-| Quarterly supply-chain review | Re-diff SBOM vs last quarter; note added/removed deps | Last week of each quarter |
-
-A release **without** an SBOM is a release-blocker. Mr. Lippman's
-pre-release checklist should fail the pipeline, not paper over it.
-
----
-
-## 4. Reproducing the SBOM locally
-
-Operators who want to validate what shipped without trusting the release
-artifact:
-
-```bash
-# From a clean checkout of the tag you're auditing
-git checkout v2.0.4
+```sh
 dotnet tool restore
-dotnet dotnet-CycloneDX azureopenai-cli-v2/AzureOpenAI_CLI_V2.csproj \
-    --output . \
-    --filename az-ai-v2-2.0.4.sbom.json \
-    --output-format Json
-
-# Compare against the release asset
-diff <(jq -S . az-ai-v2-2.0.4.sbom.json) \
-     <(jq -S . <(gh release download v2.0.4 --pattern '*linux-x64.sbom.json' -O -))
+dotnet dotnet-CycloneDX azureopenai-cli/AzureOpenAI_CLI.csproj \
+  --output . --filename local.sbom.json --output-format Json
+jq -r '.components[] | [.name, .version] | @tsv' local.sbom.json | sort
 ```
 
-Differences should be limited to timestamp + `serialNumber` fields. A
-structural diff in the `components[]` array means the release artifact and
-your reproduction disagree on dependencies -- **that is an incident**, open
-a private advisory.
-
-Light-weight alternative for a name+version listing (useful in a hurry, not
-a replacement for the CycloneDX doc):
-
-```bash
-cd azureopenai-cli-v2
-dotnet list package --include-transitive
-```
-
-This does **not** produce a signed SBOM and is not acceptable as the
-canonical release SBOM -- it's a sanity check only.
-
----
-
-## 5. Gaps (tracked, not closed)
-
-- **Container image SBOM not archived.** Trivy generates one per CI run but
-  it lives in the CI log. Follow-on work: upload the container SBOM as a
-  release asset alongside the binary SBOMs. Tracked as future work;
-  priority bumps if we distribute the image publicly on a registry.
-- **No SBOM for v1.8.x.** v1 pipeline (`release.yml:95`) does emit a
-  CycloneDX file (`azureopenai-cli/AzureOpenAI_CLI.csproj`), but v1 is in
-  security-only maintenance; no backport of this doc is planned.
-- **No signature on the SBOM itself.** The build-provenance attestation
-  covers the binary; the SBOM rides alongside unsigned. Reproducibility
-  (§4) is the compensating control.
-
----
-
-## 6. See also
-
-- [`docs/security/supply-chain.md`](./supply-chain.md) -- NuGet pinning, feed trust, provenance.
-- [`docs/security/scanners.md`](./scanners.md) -- Trivy / Grype split.
-- [`docs/security/cve-log.md`](./cve-log.md) -- live advisory register.
-- [`docs/runbooks/threat-model-v2.md`](../runbooks/threat-model-v2.md) § T-5.
-
----
-
-*If the SBOM and the binary disagree, the binary is wrong. File the paperwork.* -- Newman
+Compare the sorted component names and versions with those in the downloaded SBOM. Timestamps and document serial numbers need not be identical. Investigate differences in components, SDK, platform, or restore inputs before drawing a conclusion. For reporting and response, see [Supply chain](supply-chain.md) and the [advisory log](cve-log.md).

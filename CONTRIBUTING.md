@@ -1,20 +1,15 @@
-# Contributing to Azure OpenAI CLI
+# Contributing to Hopper
 
-Hello! Contributor! Hello!
-
-You found the repo, you read this far -- that already puts you ahead. This
-doc exists so you can go from `git clone` to a merged PR without guessing.
-It is terse on purpose. If something is unclear, that's a bug in this
-file; open an issue and we'll fix it.
+If you just want to run Hopper, [install the release](README.md#install).
+Use this guide to change the source or documentation.
 
 ---
 
 ## The 30-second orientation
 
 - **Source tree:** [`azureopenai-cli/`](azureopenai-cli/) contains all CLI source.
-- **Background:** scope and behavior contracts are in
-  [`docs/release-notes-v2.0.0.md`](docs/release-notes-v2.0.0.md). Migrating from
-  v1? See [`docs/migration-v1-to-v2.md`](docs/migration-v1-to-v2.md).
+- **Background:** [Architecture](ARCHITECTURE.md) describes the design;
+  the [documentation map](docs/README.md) points to guides by task.
 - **Preflight is non-negotiable** on any change that touches `.cs`, `.csproj`,
   `.sln`, or `.github/workflows/`. Details below.
 - **Every PR needs a Conventional Commit subject and the Copilot trailer**
@@ -25,59 +20,27 @@ file; open an issue and we'll fix it.
 ## Quickstart
 
 ```bash
-# 1. Fork, clone, enter
-git clone https://github.com/<your-username>/azure-openai-cli.git
-cd azure-openai-cli
-
-# 2. Install the .NET 10 SDK + local tooling (once)
-make setup
-
-# 3. Run the unit test suite -- this is your "is my tree sane?" check
-dotnet test tests/AzureOpenAI_CLI.Tests/AzureOpenAI_CLI.Tests.csproj
-
-# 4. Before you commit code: the preflight gate (see below)
-#    This is what CI runs. If it's green locally, CI will be green.
-dotnet format azure-openai-cli.sln --verify-no-changes
-dotnet build azureopenai-cli/AzureOpenAI_CLI.csproj -c Release --nologo
-dotnet test  tests/AzureOpenAI_CLI.Tests/AzureOpenAI_CLI.Tests.csproj --nologo
+# Fork SchwartzKamel/hopper on GitHub, then replace YOUR-USERNAME below.
+git clone https://github.com/YOUR-USERNAME/hopper.git
+cd hopper
+dotnet run --project azureopenai-cli/AzureOpenAI_CLI.csproj -- --version --short
 ```
 
-`make help` lists every target -- build, cross-platform publish, AOT,
-benchmarks, Docker, scan, install. Most contributors only need `dotnet test`,
-`make format`, and `make publish-aot`.
-
-`.env` with Azure credentials is only needed if you run the CLI end-to-end
-against a live endpoint. Unit tests don't need it.
+You need Git and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
+A version number confirms you ran this checkout; no Azure account or `.env`
+is needed. See [Build from source](docs/onboarding.md#build-from-source) for
+platform prerequisites. Run `make preflight` before a code commit; for
+Markdown-only changes, use [the docs checks](#the-preflight-gate).
 
 ---
 
 ## Your first PR
 
-If you want a small, real change to start with, pick one of these. Each
-one is bounded, reviewable in a single sitting, and references work an
-earlier episode left as a B-plot.
-
-- **Add a missing acronym to [`docs/glossary.md`](docs/glossary.md).**
-  S02E08 stood the glossary up but only seeded the first eleven entries.
-  If you tripped over a term in the README and had to look it up, that's
-  a glossary gap. Add it; one paragraph, one PR.
-- **Address a `Lloyd flags:` callout in [`docs/user-stories.md`](docs/user-stories.md).**
-  S02E11 left explicit "Lloyd flags:" markers where the prose still reads
-  like a spec. Pick one, rewrite the surrounding paragraph in plain
-  English, and remove the marker.
-- **Fill a docs gap referenced in S02E13's security audit follow-ups.**
-  See the "Not shipped" section of `docs/exec-reports/s02e13-*.md` once
-  it lands; pre-S02E13, the standing ask is a one-page "what data leaves
-  your machine" summary that cross-links [`docs/telemetry.md`](docs/telemetry.md).
-- **Improve a `--help` example.** Run `hopper <subcommand> --help`,
-  find a flag whose example is thin or missing, and add one. The strings
-  live in `azureopenai-cli/`; the test pattern lives in
-  `tests/AzureOpenAI_CLI.Tests/`.
-- **Fix a typo or broken link.** Boring, valued, always merged. Run
-  `grep -rn "TODO\|FIXME" docs/` for hints.
-
-If none of those fit, open a [Question issue](.github/ISSUE_TEMPLATE/question.yml)
-describing what you'd like to work on. We will point you at something.
+If you had to look up a term, add its definition to the [glossary](docs/glossary.md).
+If a [recipe](docs/use-cases.md) didn't work for you, describe the platform,
+command, and expected result, **without credentials**. For a larger proposal,
+[open a question](https://github.com/SchwartzKamel/hopper/issues/new?template=question.yml)
+before starting work.
 
 ---
 
@@ -89,7 +52,6 @@ and run all gates locally before `git commit` on any change that touches:
 - `*.cs`, `*.csproj`, `*.sln`, `.editorconfig`
 - `.github/workflows/*.yml`
 - `Dockerfile` or integration test scripts
-- Any `*.md` file outside `docs/exec-reports/`
 
 `make preflight` runs the full gate chain: format-check, color-contract,
 **docs-lint**, **ascii-check**, **scripts-ignore-check**, build, unit tests,
@@ -103,8 +65,10 @@ the `scripts/*` rule in `.gitignore`; and, when an eval corpus, fixture or basel
 opt out of the markdown checks (only) per-commit with a `Skip-Docs-Lint: <reason>`
 trailer (parallel to `Skip-Exec-Report:`) for legitimate bulk-rename / import cases.
 
-Docs-only PRs (`*.md`) can skip the .NET portion but must still pass
-`make docs-lint` and `make ascii-check`. If you skip preflight on a code
+For a Markdown-only PR run `make ascii-check`, check relative links, and
+confirm `git diff --name-only` contains only documentation. CI runs
+`make docs-lint`'s Markdown rules; see the [docs-only checklist](.github/skills/docs-only-commit.md).
+If you skip preflight on a code
 change, CI will catch you and the PR will sit red until you fix it -- the
 skill file exists because we already paid for the lesson (`180d64f`, five
 red runs on `main`; and S04E01..S04SP1, ten consecutive red docs-lint runs

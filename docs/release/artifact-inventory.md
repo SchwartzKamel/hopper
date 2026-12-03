@@ -1,241 +1,108 @@
 # Release artifact inventory
 
-> "If it isn't on this page, it doesn't ship. If it's on this page
-> and it isn't on the Release, we haven't shipped yet." -- Mr. Lippman
+Hopper is the only product released. For a current Hopper tag `vX.Y.Z`, expect **13 uploaded
+GitHub Release assets** (six archives, six SBOMs and one `digests.txt`) and **one
+GHCR image**. The image is not a fourteenth download. Use this list for
+[checklist gate 19](pre-release-checklist.md) and [verify provenance](../verifying-releases.md)
+before running a download or passing its hash to a package manager.
 
-Audience: release author running the pre-release checklist (gate 19)
-and anyone downstream (Homebrew, Nix, Scoop, Docker users) who needs
-to know what to expect for a given version.
+## 1. Supported RIDs
 
-This page is the canonical inventory of what the release workflow
-publishes for every v2.x release, per RID, with the filename patterns
-downstream packaging consumes.
-
-Companion docs:
-
-- [`pre-release-checklist.md`](pre-release-checklist.md) -- gate 19
-  validates every row below landed.
-- [`ghcr-tag-lifecycle.md`](ghcr-tag-lifecycle.md) -- how the OCI
-  side of the inventory behaves over time.
-- [`semver-policy.md`](semver-policy.md) §2 item 9 -- the filename
-  pattern is a versioned contract.
-- [`../runbooks/packaging-publish.md`](../runbooks/packaging-publish.md)
-  -- Bob's tap/bucket publish flow consumes the artifacts listed here.
-- [`../verifying-releases.md`](../verifying-releases.md) -- user-facing
-  verification steps.
-
-**Scope.** v2 line. The v1 line uses the same workflow with different
-RIDs and filenames; see the workflow `release.yml` directly.
-
----
-
-## 1. Supported RIDs (v2, as of 2.0.4)
-
-| RID              | OS           | Arch    | libc  | Primary consumer            |
-|------------------|--------------|---------|-------|-----------------------------|
-| `linux-x64`      | Linux        | x86_64  | glibc | Homebrew (Linux), direct    |
-| `linux-musl-x64` | Linux (musl) | x86_64  | musl  | Alpine, Nix (musl), Docker  |
-| `osx-arm64`      | macOS 11+    | ARM64   | --     | Homebrew (macOS), Rosetta 2 |
-| `win-x64`        | Windows 10+  | x86_64  | --     | Scoop, direct               |
-
-**`osx-x64` was dropped in v2.0.4.** Intel Mac users fall back to
-Rosetta 2 over the `osx-arm64` binary, Docker (`linux/amd64`), or
-build-from-source. See CHANGELOG `[2.0.4]` banner and
-[`../runbooks/macos-runner-triage.md`](../runbooks/macos-runner-triage.md).
-
-Dropping a RID is **MAJOR** per SemVer §3, bent to PATCH at v2.0.4
-with a documented migration path -- do not treat it as precedent.
-
----
+A runtime identifier (RID) selects the operating system, CPU and, on Linux x64,
+libc. The `build-binaries` matrix in the [release workflow](../../.github/workflows/release.yml)
+defines which RIDs ship. Local build targets are not a release matrix: there is
+no Intel macOS (`osx-x64`) download.
 
 ## 2. Per-RID artifact matrix
 
-For every release at version `X.Y.Z`, the release workflow publishes
-the following to the **GitHub Release** page for tag `vX.Y.Z`.
+The archive name is `hopper-<version>-<rid>.tar.gz` (`.zip` on Windows).
+`<version>` has **no leading `v`**. The CycloneDX JSON software bill of materials
+(SBOM) uses the same stem, not the archive extension. For example, on `v2.4.0`:
 
-Filename template: `az-ai-v2-<VERSION>-<RID>.<EXT>`.
-`<VERSION>` is `X.Y.Z` (no `v` prefix). Extension is `.tar.gz` on
-Unix-family RIDs, `.zip` on Windows.
+| Platform | Archive | SBOM |
+|---|---|---|
+| Linux x64 (glibc) | `hopper-2.4.0-linux-x64.tar.gz` | `hopper-2.4.0-linux-x64.sbom.json` |
+| Linux x64 (musl) | `hopper-2.4.0-linux-musl-x64.tar.gz` | `hopper-2.4.0-linux-musl-x64.sbom.json` |
+| Linux ARM64 | `hopper-2.4.0-linux-arm64.tar.gz` | `hopper-2.4.0-linux-arm64.sbom.json` |
+| macOS Apple Silicon | `hopper-2.4.0-osx-arm64.tar.gz` | `hopper-2.4.0-osx-arm64.sbom.json` |
+| Windows x64 | `hopper-2.4.0-win-x64.zip` | `hopper-2.4.0-win-x64.sbom.json` |
+| Windows ARM64 | `hopper-2.4.0-win-arm64.zip` | `hopper-2.4.0-win-arm64.sbom.json` |
 
-### 2.1 `linux-x64`
+Each archive extracts to `hopper-<version>-<rid>/`. The [staging script](../../packaging/tarball/stage.sh)
+puts the native `hopper` (`hopper.exe` on Windows) beside `LICENSE`, `NOTICE`,
+`THIRD_PARTY_NOTICES.md` and `README.md`. `az-ai` is a compatibility name for
+that same program: a hard link (or identical copy) on Unix, `az-ai.cmd` on Windows.
 
-| File                                                  | Contents                                                     | Required |
-|-------------------------------------------------------|--------------------------------------------------------------|:--------:|
-| `az-ai-v2-<VERSION>-linux-x64.tar.gz`                 | AOT ELF binary `az-ai-v2`, `LICENSE`, `NOTICE`, `README.md`. | ✅ Yes |
-| `az-ai-v2-<VERSION>-linux-x64.tar.gz.sha256`          | SHA256 sidecar (single-line `<hex>  <filename>`).            | ✅ Yes |
-| `az-ai-v2-<VERSION>-linux-x64.sbom.json`              | CycloneDX 1.5 JSON SBOM.                                     | ✅ Yes |
-| `az-ai-v2-<VERSION>-linux-x64.tar.gz.sig` (or equiv.) | Sigstore attestation material (per workflow).                | ✅ Yes |
-
-### 2.2 `linux-musl-x64`
-
-| File                                              | Contents                                           | Required |
-|---------------------------------------------------|----------------------------------------------------|:--------:|
-| `az-ai-v2-<VERSION>-linux-musl-x64.tar.gz`        | AOT ELF binary, `LICENSE`, `NOTICE`, `README.md`.  | ✅ Yes |
-| `az-ai-v2-<VERSION>-linux-musl-x64.tar.gz.sha256` | SHA256 sidecar.                                    | ✅ Yes |
-| `az-ai-v2-<VERSION>-linux-musl-x64.sbom.json`     | CycloneDX 1.5 JSON SBOM.                           | ✅ Yes |
-| `az-ai-v2-<VERSION>-linux-musl-x64.tar.gz.sig`    | Sigstore attestation.                              | ✅ Yes |
-
-Note: Homebrew does not model musl; this leg exists for Nix (musl)
-and container consumers who want a statically-linked binary.
-
-### 2.3 `osx-arm64`
-
-| File                                         | Contents                                             | Required |
-|----------------------------------------------|------------------------------------------------------|:--------:|
-| `az-ai-v2-<VERSION>-osx-arm64.tar.gz`        | AOT Mach-O binary, `LICENSE`, `NOTICE`, `README.md`. | ✅ Yes |
-| `az-ai-v2-<VERSION>-osx-arm64.tar.gz.sha256` | SHA256 sidecar.                                      | ✅ Yes |
-| `az-ai-v2-<VERSION>-osx-arm64.sbom.json`     | CycloneDX 1.5 JSON SBOM.                             | ✅ Yes |
-| `az-ai-v2-<VERSION>-osx-arm64.tar.gz.sig`    | Sigstore attestation.                                | ✅ Yes |
-
-The binary is unsigned by Apple (we do not notarize). Users on
-Gatekeeper-strict macs must `xattr -d com.apple.quarantine` or run
-under Rosetta via Docker. Documented in the Homebrew formula caveats.
-
-### 2.4 `win-x64`
-
-| File                                    | Contents                                                            | Required |
-|-----------------------------------------|---------------------------------------------------------------------|:--------:|
-| `az-ai-v2-<VERSION>-win-x64.zip`        | AOT PE binary `az-ai-v2.exe`, `LICENSE`, `NOTICE`, `README.md`.     | ✅ Yes |
-| `az-ai-v2-<VERSION>-win-x64.zip.sha256` | SHA256 sidecar.                                                     | ✅ Yes |
-| `az-ai-v2-<VERSION>-win-x64.sbom.json`  | CycloneDX 1.5 JSON SBOM.                                            | ✅ Yes |
-| `az-ai-v2-<VERSION>-win-x64.zip.sig`    | Sigstore attestation.                                               | ✅ Yes |
-
-The binary is unsigned by Microsoft (we do not Authenticode-sign yet).
-SmartScreen prompt on first run is expected; Scoop install path is
-the documented happy path.
-
----
+`digests.txt` contains the SHA-256 and filename of each **archive**. There is
+no separate `.sha256` or `.sig` download. GitHub's automatic source-code links
+are not uploaded binaries and do not count toward the 13 assets.
 
 ## 3. Container artifacts
 
-Published to **GHCR** (`ghcr.io/schwartzkamel/azure-openai-cli/az-ai-v2`)
-by the `docker-publish-v2` job. Tag behavior per
-[`ghcr-tag-lifecycle.md`](ghcr-tag-lifecycle.md).
-
-| Tag                 | Class   | Published by workflow | Required |
-|---------------------|---------|-----------------------|:--------:|
-| `<VERSION>`         | version | yes                   | ✅ Yes |
-| `<MAJOR>.<MINOR>`   | float   | yes (GA only)         | ✅ Yes |
-| `<MAJOR>`           | float   | yes (GA only)         | ✅ Yes |
-| `latest`            | float   | yes (GA only)         | ✅ Yes |
-
-Each pushed tag carries:
-
-- A manifest digest (`sha256:…`) -- recorded in the GitHub Release
-  body per pre-release-checklist gate 19.
-- A Sigstore attestation -- Rekor log index recorded in the release
-  body.
-- An SBOM attached to the image (separate from the per-tarball
-  `.sbom.json` above; both exist).
-
-Images are published as `linux/amd64` and `linux/arm64` multi-arch
-manifests where the underlying distro supports it. (Current state:
-amd64 primary; arm64 parity tracked in the release workflow matrix.)
-
----
+`docker-publish` pushes `ghcr.io/schwartzkamel/hopper:<version>` and attests
+the **pushed image digest**. Resolve the version tag and record the digest
+separately; it is not in `digests.txt`. See the [image tag policy](ghcr-tag-lifecycle.md)
+for floating tags and how to pin a deployment.
 
 ## 4. GitHub Release body
 
-Every release includes a Release body (Markdown) with:
-
-- Summary / headline -- pulled from the CHANGELOG banner quote if one
-  exists.
-- **Artifact inventory** section -- a table matching §2 above with
-  filename, size, and SHA256 per file.
-- **Image digests** section -- one line per platform leg, per
-  [`ghcr-tag-lifecycle.md`](ghcr-tag-lifecycle.md) §3.
-- **Attestations** section -- Rekor log indexes for the image and
-  (optionally) for each binary.
-- Upgrade notes and breaking-change callouts for MAJOR / notable
-  MINOR releases.
-- A link to the full CHANGELOG entry.
-
-The Release body is authored by the workflow from a template plus
-the CHANGELOG entry; do not hand-edit it except to fix typos after
-publish. Never mutate it after announce goes out.
-
----
+[The body generator](../../scripts/release-body.sh) uses the CHANGELOG section for
+the exact tag version, then adds the image pull command, archive table, provenance
+instructions, package managers and archive checksums. Missing or empty version
+notes stop creation of the GitHub Release; `[Unreleased]` is not a fallback.
 
 ## 5. Downstream packaging (what consumes this inventory)
 
-The in-repo manifests under `packaging/` are hash-synced against the
-inventory after every release. Bob's
-[`../runbooks/packaging-publish.md`](../runbooks/packaging-publish.md)
-then mirrors them to the external tap/bucket repos.
-
-| Consumer                | Path                                               | Which RIDs it ships                        | Where it pulls from        |
-|-------------------------|----------------------------------------------------|--------------------------------------------|----------------------------|
-| Homebrew                | `packaging/homebrew/Formula/hopper.rb` (+ `@X.Y.Z`) | `osx-arm64`, `linux-x64`                   | GitHub Release tarballs    |
-| Nix flake               | `packaging/nix/flake.nix`                          | `linux-x64`, `linux-musl-x64`, `osx-arm64` | GitHub Release tarballs    |
-| Scoop                   | `packaging/scoop/hopper.json` (+ `versions/`)       | `win-x64`                                  | GitHub Release zip         |
-| Docker                  | (not in `packaging/`; driven by `release.yml`)     | amd64 (+ arm64 where avail.)               | GHCR directly              |
-| Homebrew tap (external) | `SchwartzKamel/homebrew-az-ai`                     | mirrors `packaging/homebrew`               | Bob's publish flow         |
-| Scoop bucket (external) | `SchwartzKamel/scoop-az-ai`                        | mirrors `packaging/scoop`                  | Bob's publish flow         |
-
-The Homebrew tap and Scoop bucket repos **may or may not exist yet**
--- see [`../runbooks/packaging-publish.md`](../runbooks/packaging-publish.md)
-§0. Until they're live, user-facing install instructions point at the
-in-repo manifests. That is expected and does not block a release.
-
-**Downstream implication of filename drift** -- every consumer in the
-table above derives download URLs from the
-`az-ai-v2-<VERSION>-<RID>.<EXT>` pattern. A filename that doesn't
-match the version tag (audit C-1) breaks all of them simultaneously.
-That's why pre-release-checklist gate 4 (`verify-version-strings.sh`)
-is non-negotiable.
-
----
+Homebrew, Scoop and Nix pin the published archive bytes, not local builds.
+After gate 19, follow the [packaging handoff](../runbooks/packaging-publish.md)
+to check the rolling manifests against this tag's `digests.txt`. Do not change
+historical pins to describe a new release.
 
 ## 6. Validation
 
-After the workflow completes, the release author runs gate 19:
+From an empty directory on Linux, list the uploaded names, compare with section 2
+for the chosen tag, then check all six archives:
 
-1. `gh release view v<VERSION> --json assets -q '.assets[].name' | sort`
-   -- every row required in §2 appears, for every RID in §1.
-2. For each tarball/zip, confirm its `.sha256` sidecar and
-   `.sbom.json` are present.
-3. For each tarball/zip, confirm there's an attestation asset.
-4. `gh api /users/SchwartzKamel/packages/container/azure-openai-cli%2Faz-ai-v2/versions`
-   -- the four tags from §3 resolve; capture the digest for each.
-5. Paste the digests and the SHA256 list into the Release body under
-   the `Image digests` / `Artifact inventory` sections.
+```sh
+TAG=v2.4.0
+gh release view "$TAG" --repo SchwartzKamel/hopper --json assets --jq '.assets[].name'
+gh release download "$TAG" --repo SchwartzKamel/hopper --pattern 'hopper-*' --pattern digests.txt
+sha256sum --check digests.txt
+```
 
-A missing asset is a **no-go**. Fix forward with a new version tag;
-do not mutate the existing Release.
+Require one `OK` for **each** archive name in the matrix, with no omissions
+or duplicates. A matching hash is not proof of origin:
 
----
+1. Verify **each archive**, for example
+   `gh attestation verify "hopper-${TAG#v}-linux-x64.tar.gz" --owner SchwartzKamel --source-ref "refs/tags/$TAG"`.
+   The SBOMs are uploaded alongside the archives; they are **not** attestation subjects.
+2. Read the manifest `Digest:` from `docker buildx imagetools inspect "ghcr.io/schwartzkamel/hopper:${TAG#v}"`.
+   Set `DIGEST` to that full `sha256:...` value and verify
+   `gh attestation verify "oci://ghcr.io/schwartzkamel/hopper@$DIGEST" --owner SchwartzKamel --source-ref "refs/tags/$TAG"`.
+3. Check the signer **repository, workflow and tag**, not just the owner.
+   Expect `SchwartzKamel/hopper` and `.github/workflows/release.yml@refs/tags/<tag>`.
+   Through `v2.4.0` the signer repository is `SchwartzKamel/azure-openai-cli`
+   (before the rename); this is why verification uses `--owner SchwartzKamel`.
+   Record the tag, run, verified image digest and results in the release PR.
+
+A missing file, failed checksum or unexpected signer is a **no-go** for
+distribution. See [Verifying releases](../verifying-releases.md); do not
+replace published bytes or move the tag to make a check pass.
 
 ## 7. Per-release digest log
 
-Canonical SHA256 digests for every v2 release, captured at publish
-time. Downstream packaging (`packaging/homebrew/`, `packaging/scoop/`,
-`packaging/nix/`) is hash-synced against this log. If a row here
-disagrees with the manifest in `packaging/`, the manifest is wrong
--- not this table. Rows are append-only; never mutate a published
-digest. Retags, if ever, land as a new row with a `-1` suffix and a
-pointer to the diagnostic.
+For Hopper, use `digests.txt` on the release being verified. The entry below is
+a historical record, not today's filename template or another release channel.
 
 ### 7.1 v2.0.6 -- 2026-04-22
 
-Tag: [`v2.0.6`](https://github.com/SchwartzKamel/hopper/releases/tag/v2.0.6).
-Clean-lockstep release -- filenames match the tag version (C-1 drift
-resolved).
+| Historical archive | Recorded SHA-256 |
+|---|---|
+| `az-ai-v2-2.0.6-linux-x64.tar.gz` | `732e422724379b40d3efdfc34d455cf21a56705fdaee46ec378897bde3082c31` |
+| `az-ai-v2-2.0.6-linux-musl-x64.tar.gz` | `98d8d6d88f701b3c721454e2ef121d5d56dc39498f6b4c33f9ae0f14703476ed` |
+| `az-ai-v2-2.0.6-osx-arm64.tar.gz` | `5794a415c04a12bf26ace35c87bc7075dc55205fc5f101f589cf7fe64ae13c74` |
+| `az-ai-v2-2.0.6-win-x64.zip` | `adf391813bd1206d544ff81b1315d59e5d6c85e758fd5b25819f440e631f66df` |
 
-| Artifact                                  | SHA256                                                             |
-|-------------------------------------------|--------------------------------------------------------------------|
-| `az-ai-v2-2.0.6-linux-x64.tar.gz`         | `732e422724379b40d3efdfc34d455cf21a56705fdaee46ec378897bde3082c31` |
-| `az-ai-v2-2.0.6-linux-musl-x64.tar.gz`    | `98d8d6d88f701b3c721454e2ef121d5d56dc39498f6b4c33f9ae0f14703476ed` |
-| `az-ai-v2-2.0.6-osx-arm64.tar.gz`         | `5794a415c04a12bf26ace35c87bc7075dc55205fc5f101f589cf7fe64ae13c74` |
-| `az-ai-v2-2.0.6-win-x64.zip`              | `adf391813bd1206d544ff81b1315d59e5d6c85e758fd5b25819f440e631f66df` |
-
-GHCR manifest digest for `ghcr.io/schwartzkamel/azure-openai-cli/az-ai-v2:2.0.6`:
-
-```text
-sha256:b609f695e2e174ed118ce0422f40056f5a13c49da6d3d594b02220c62a84cfba
-```
-
-(Captured via anonymous GHCR pull-token against the v2 manifest
-endpoint; `docker buildx imagetools inspect` would yield the same
-digest. Recorded per §3 / gate 19.5 of the pre-release checklist.)
-
--- Mr. Lippman, release management
+The [v2.0.6 release](https://github.com/SchwartzKamel/hopper/releases/tag/v2.0.6)
+image at `ghcr.io/schwartzkamel/azure-openai-cli/az-ai-v2:2.0.6` had manifest
+digest `sha256:b609f695e2e174ed118ce0422f40056f5a13c49da6d3d594b02220c62a84cfba`.

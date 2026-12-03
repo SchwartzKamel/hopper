@@ -1,123 +1,72 @@
 # Pre-release checklist
 
-> "This isn't ready. Fix it or pull it from the release." -- Mr. Lippman
-
-Audience: whoever is cutting the next tag on the v2 line. Copy this
-table into the release PR description, tick each row as you go, and
-do not cut the tag while a row is red. If a row does not apply
-(e.g. no persona changes this cycle), write `n/a` and say why -- don't
-leave it blank.
-
-**Scope.** v2 line. v1 line uses a trimmed version -- see
-[`../runbooks/release-runbook.md`](../runbooks/release-runbook.md).
-
-Companion docs:
-
-- [`semver-policy.md`](semver-policy.md) -- how to pick the bump.
-- [`ghcr-tag-lifecycle.md`](ghcr-tag-lifecycle.md) -- what happens to
-  container tags at publish time.
-- [`artifact-inventory.md`](artifact-inventory.md) -- the assets this
-  checklist is validating.
-- [`../CHANGELOG-style-guide.md`](../CHANGELOG-style-guide.md) -- prose
-  rules for the CHANGELOG entry this release lands.
-- [`../runbooks/release-runbook.md`](../runbooks/release-runbook.md)
-  -- end-to-end release flow (this checklist is §1 of that).
-- [`../runbooks/packaging-publish.md`](../runbooks/packaging-publish.md)
-  -- Bob's post-release tap/bucket publish flow.
-
----
+Copy this table into the Hopper release PR. Record the result or link to
+evidence for each gate; for an inapplicable item, name the reason. **Gates
+1-17 decide whether to tag. Gates 18-20 decide whether to distribute and
+announce.** Use the [release runbook](../runbooks/release-runbook.md) for the
+sequence. There is one version to approve.
 
 ## Variables
 
-Fill these in at the top of the release PR. Every command on this
-page references them.
-
-```bash
-export VERSION=2.0.6                      # example; no 'v' prefix
-export TAG=v${VERSION}
-export DATE=$(date -u +%Y-%m-%d)          # UTC, ISO 8601
-export REPO=SchwartzKamel/hopper
-```
-
----
+Record the proposed `VERSION` (bare `X.Y.Z`), `TAG` (`v` plus `VERSION`),
+UTC release date and, once merged, the exact commit `SHA` on `main`.
+Use those values in the commands below, from the repository root.
 
 ## The table
 
-20 rows. Run top to bottom. Do not reorder -- later rows assume earlier
-rows passed.
+Run `make release-precheck` on the **clean candidate with the version bump
+committed and `[Unreleased]` still populated**, before promoting the notes in
+gate 10. It checks the tree, pending notes, bump, README and open CRITICAL/HIGH
+findings; it does not build or test. One passing `make preflight` log supplies the
+format, build, unit and integration evidence below.
 
-| #  | Gate                              | Command / check                                                                                                                                                       | Owner       | Pass criterion                                                                                              |
-|----|-----------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------|-------------------------------------------------------------------------------------------------------------|
-| 1  | Clean working tree on `main`      | `git -c commit.gpgsign=false pull --rebase origin main && git status`                                                                                                 | author      | "working tree clean", on `main`, up-to-date with `origin/main`.                                             |
-| 2  | SemVer bump justified in PR       | Link in PR body to [`semver-policy.md`](semver-policy.md) §3, state which row applies.                                                                                | author      | Reviewer signs off on the bump class before anything else on this table runs.                               |
-| 3  | Version bumped in csproj          | `grep -c "<Version>${VERSION}</Version>" azureopenai-cli-v2/AzureOpenAI_CLI_V2.csproj`                                                                                | author      | Exactly `1`.                                                                                                |
-| 4  | Version strings single-sourced    | `./packaging/scripts/verify-version-strings.sh "$TAG"` (lands with v2.0.5; see audit H-1).                                                                            | author      | Exit 0. Guards `stage.sh`, `Program.cs`, `Telemetry.cs`, `integration_tests.sh` against the v2.0.2-era drift. |
-| 5  | Format check                      | `dotnet format azure-openai-cli.sln --verify-no-changes`                                                                                                              | author      | Exit 0, no diff.                                                                                            |
-| 6  | v1 test suite green               | `dotnet test tests/AzureOpenAI_CLI.Tests/AzureOpenAI_CLI.Tests.csproj --verbosity minimal`                                                                             | author      | 1025+ passed, 0 failed, 0 skipped without waiver.                                                           |
-| 7  | v2 test suite green               | `dotnet test tests/AzureOpenAI_CLI.V2.Tests/AzureOpenAI_CLI.V2.Tests.csproj --verbosity minimal`                                                                       | author      | 490+ passed, 0 failed. Number grows every release -- do not ratchet down.                                    |
-| 8  | Binary `--version` smoke          | `make publish-linux-x64 && ./artifacts/publish/linux-x64/az-ai-v2 --version --short`                                                                                  | author      | Prints exactly `${VERSION}\n`. ≤ 10 bytes, trailing LF.                                                     |
-| 9  | Preflight integration gates       | `tests/integration_tests.sh` (Gate 2 asserts `--version`; Gate N asserts exit codes).                                                                                 | Puddy       | All gates green. Gate count = published baseline + any new gates landed this cycle.                         |
-| 10 | CHANGELOG entry populated         | `[${VERSION}] -- ${DATE}` header present; `[Unreleased]` reset to skeleton (`### Added / Changed / Deprecated / Removed / Fixed / Security`).                          | author      | Entry follows [`CHANGELOG-style-guide.md`](../CHANGELOG-style-guide.md). Prose, not commit dump.            |
-| 11 | Breaking changes called out       | If the bump is MAJOR or includes a `### Removed` / `### Deprecated`, a migration paragraph exists in the CHANGELOG banner.                                            | author      | Migration path is copy-paste-runnable or links to a doc that is.                                            |
-| 12 | Persona / prompt diff reviewed    | `git diff ${LAST_TAG}..HEAD -- docs/prompts/ azureopenai-cli-v2/**/personas/`                                                                                         | Maestro     | Wording changes match SemVer §4. Tone changes noted in `### Changed`.                                       |
-| 13 | Security sign-off                 | `grep -A2 "### Security" CHANGELOG.md` (current release block), threat-model delta reviewed.                                                                          | Newman      | Either `### Security` is populated and reviewed, or Newman confirms "no security-relevant change".          |
-| 14 | Licensing / NOTICE up to date     | `NOTICE` reflects current direct-dependency set; new/dropped deps audited.                                                                                            | Jackie      | No GPL contagion; attribution current.                                                                      |
-| 15 | Docs updated                      | README version refs, migration notes, persona docs, man page stub. `rg -n "${LAST_VERSION}" README.md docs/` returns only historical refs.                            | Elaine      | No stale version strings outside `CHANGELOG.md` and `docs/archive/`.                                        |
-| 16 | CI green on release commit        | `gh run list --branch main --limit 1 --json conclusion,name` shows `ci.yml` success for the exact SHA you plan to tag.                                                | author      | `conclusion: success`. Not `in_progress`, not `failure`.                                                    |
-| 17 | Tag dry-run                       | `git -c commit.gpgsign=false tag -a ${TAG} -m "${TAG}" --dry-run` (then real tag when the rest is green).                                                             | author      | Tag does not already exist on `origin`; no accidental retag.                                                |
-| 18 | Release workflow monitored        | `gh workflow run release.yml -r ${TAG}` → follow `gh run watch`.                                                                                                      | author      | All 4 RIDs build, Docker publish-v2 succeeds, SBOM jobs succeed.                                            |
-| 19 | Post-release artifact inventory   | Every row in [`artifact-inventory.md`](artifact-inventory.md) §2 shows up on the GitHub Release and/or GHCR. SBOM JSON attached per RID. Image digest recorded.       | author      | No missing assets. Sidecar `.sha256` per tarball / zip.                                                     |
-| 20 | Hash-sync + announce drafted      | Hash-sync PR (Homebrew / Nix / Scoop) opened with SHA256s from the Release. Announce post draft in `docs/announce/` with demo-script verified (`make demo`).          | Lippman/Bob | PR up within T+2h per H-2. Announce held until Bob confirms tap/bucket publish per [`../runbooks/packaging-publish.md`](../runbooks/packaging-publish.md). |
-
----
+| # | Gate | Owner | Pass criterion / evidence |
+|---|---|---|---|
+| 1 | Clean release candidate | Author | Based on current `main`; `git status --short` is empty. |
+| 2 | SemVer decision | Lippman | PR identifies the user-visible change and the applicable [bump rule](semver-policy.md#3-decision-table). Reviewer agrees. |
+| 3 | Project version | Author | `<Version>` in [`AzureOpenAI_CLI.csproj`](../../azureopenai-cli/AzureOpenAI_CLI.csproj) equals `VERSION`; `TAG` is `vX.Y.Z`. |
+| 4 | Version contract | Author | `make release-precheck` passes. The [version contract tests](../../tests/AzureOpenAI_CLI.Tests/VersionContractTests.cs) agree on the CLI, telemetry and project version; staging reads that same project. |
+| 5 | Formatting | Author | `make format-check` passes without edits. |
+| 6 | Release build | Puddy | `make dotnet-build` succeeds for the solution. |
+| 7 | Unit tests | Puddy | `make test` passes the solution suite; no unexplained skips or lost coverage. |
+| 8 | Binary smoke | Author | The candidate `hopper --version --short` prints exactly `VERSION` (checked in the integration suite, not against an older binary on `PATH`). |
+| 9 | Integration and preflight | Puddy | `make integration-test` exercised the built CLI; `make preflight` passed. Review any skipped checks. |
+| 10 | Dated release notes | Elaine | Promote the reviewed entries to `## [X.Y.Z] -- YYYY-MM-DD`, leaving `[Unreleased]` ready for the next change. `bash scripts/release-notes.sh "$TAG"` prints this version's notes. See the [style guide](../CHANGELOG-style-guide.md). |
+| 11 | Migration | Elaine | Every breaking change or removal names the affected user and gives an upgrade path. Deprecations name the replacement. |
+| 12 | Persona and prompt review | Maestro | Review changed shipped prompts, tools and schemas against [the prompt policy](semver-policy.md#4-persona--prompt-text-changes----the-squishy-case), or record no change. |
+| 13 | Security | Newman | Threat-model and dependency changes reviewed; security fixes documented or no security-relevant change confirmed. |
+| 14 | Licensing and notices | Jackie | New/removed dependencies audited; `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md` are current. No unresolved license issues. |
+| 15 | User docs | Elaine | Install, help, config, migration and verification instructions agree with the candidate. Historical release records need not be renamed. |
+| 16 | CI on release commit | Author | `gh run list --workflow ci.yml --branch main --commit "$SHA" --json headSha,status,conclusion` shows a completed success for that SHA. Required PR checks are green. |
+| 17 | Tag unused | Lippman | `git tag --list "$TAG"` is empty. `git ls-remote --exit-code origin "refs/tags/$TAG"` prints nothing and exits **2** (no match); a network error is not clearance. |
+| 18 | Tag-triggered workflow | Author | Link the successful `Release` run for the approved tag and SHA: `ci`, then both `build-binaries` and `docker-publish`, then `release`. |
+| 19 | Published artifacts and provenance | Author / Newman | Complete [inventory validation](artifact-inventory.md#6-validation): all 13 uploads present, six archive hashes match `digests.txt`, archive and image provenance verified for this tag. Record the image digest in the PR. |
+| 20 | Packaging and announcement | Lippman / Bob | Open the post-publish hash-sync PR. Hold the announcement until Bob confirms the [verified mirrors](../runbooks/packaging-publish.md) and Puddy records the install results or a waiver. |
 
 ## Sign-offs
 
-Before the tag is pushed, the following roles must tick in the release
-PR:
+Before tagging, record:
 
-- [ ] **Puddy (QA)** -- gates 6, 7, 9 green.
-- [ ] **Newman (security)** -- gate 13.
-- [ ] **Jackie (licensing)** -- gate 14.
-- [ ] **Elaine (docs)** -- gates 10, 11, 15.
-- [ ] **Lippman (release)** -- SemVer call on gate 2, final go/no-go
-      against the full table, tag push.
-
-Missing a sign-off is a no-go. Lippman can override a no-go **only**
-with a written note in the release PR explaining the risk accepted
-and the follow-up ticket.
-
----
+- [ ] Puddy (QA): build, unit, smoke and integration evidence.
+- [ ] Newman (security): security review and findings.
+- [ ] Jackie (licensing): dependencies, licenses and notices cleared.
+- [ ] Elaine (docs): notes, migration and user instructions reviewed.
+- [ ] Lippman (release): bump, exact SHA, all pre-tag gates and go/no-go.
 
 ## No-go triggers (any one blocks the tag)
 
-- A gate in the table above is red and has no recorded waiver.
-- A test suite is skipped "just to ship" without a Puddy-signed waiver.
-- CHANGELOG is a commit dump or missing a migration note for a
-  breaking change.
-- Version strings disagree with the tag (gates 3, 4, 8) -- this is
-  C-1 / C-2 and it must never recur.
-- A previous release's hash-sync is still open. Finish the tail of
-  the last release before starting the next.
-- Known regression vs. the last release's perf baseline with no
-  waiver from Bania.
-
----
+Stop for missing sign-off, failed required checks, a known regression,
+unresolved licensing, missing notes or version drift. Close the prior
+release's hash-sync before starting the next. Puddy must review any skipped
+test; Bania must review any regression against the last performance baseline.
+An exception needs the owner's sign-off, Lippman's written risk decision and
+a follow-up ticket; a blank row is not a waiver.
 
 ## Post-tag tail (not part of the gate, but not optional)
 
-1. Reset `[Unreleased]` to a bare skeleton in the **next** commit on
-   `main` (M-3 from the audit). This is the release commit's
-   follow-up, not the release commit itself.
-2. File the hash-sync PR within T+2h; merge within T+4h; tap/bucket
-   open within T+6h (H-2 SLA). Bob owns the merge; Lippman owns the
-   PR.
-3. Publish the GitHub Release body with the image digest and SBOM
-   links. Do not mutate the Release body after announce goes out
-   except to fix typos.
-4. If anything is wrong with the shipped artifact, **fix forward**.
-   Never retag, never force-push, never delete a GHCR version tag.
-   See [`ghcr-tag-lifecycle.md`](ghcr-tag-lifecycle.md) and the
-   release-rollback runbook (H-3).
-
--- Mr. Lippman, release management
+Gates 18-20 cannot be signed off before the tag exists. From publication,
+target T+2h to open the hash-sync PR, T+4h to merge and T+6h for the tap/bucket
+handoff. Record the real install results; a verified pin is not an install
+test. If provenance, checksums or assets disagree, **stop distribution**.
+[Recover or fix forward](../runbooks/release-runbook.md#5-recovery-levers-when-the-run-goes-red);
+never move the tag or overwrite published artifacts.
