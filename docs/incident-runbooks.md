@@ -35,43 +35,39 @@ For the canonical glossary entry, see `docs/glossary.md` (S02E08).
 
 **Symptoms**
 
-- `[ERROR] 401 Unauthorized` on stderr, exit code 1.
-- Azure response body mentions `invalid_api_key`,
-  `Access denied due to invalid subscription key`, or
-  `PermissionDenied`.
-- Worked yesterday, fails today, no code change in between.
+- A chat request reached the provider, which returned HTTP `401 Unauthorized`.
+  Azure may report `Access denied due to invalid subscription key`.
+- If Hopper says `AZUREOPENAIAPI environment variable not set`, that is a
+  **different** failure: chat stopped locally before sending the request.
+  Start with [missing settings](prerequisites.md#troubleshooting).
 
-**Likely causes (ranked)**
+**Likely causes**
 
-1. **Wrong env var name.** The CLI reads `AZUREOPENAIAPI`, not
-   `AZUREOPENAIKEY` and not `AZURE_OPENAI_API_KEY`. A typo here
-   silently produces an empty key and a 401 from Azure. This is the
-   single most common cause.
-2. **Key rotated or expired.** Keys rotated in the Azure portal
-   invalidate immediately. CI secrets and local `.env` files drift.
-3. **Deployment access revoked or moved.** The key is valid but the
-   identity no longer has `Cognitive Services User` (or equivalent) on
-   the deployment, or the deployment was deleted and recreated under a
-   different name.
-4. **Endpoint / key mismatch.** `AZUREOPENAIENDPOINT` points at
-   resource A; `AZUREOPENAIAPI` is a key for resource B.
+- `AZUREOPENAIENDPOINT` points at one Azure resource but `AZUREOPENAIAPI`
+  contains a key for another.
+- A terminal, service, or CI job still supplies a mistyped or rotated key.
+  A nonempty environment variable wins over the wizard's `env` file.
+- The model is routed to another provider. For example, a Copilot request
+  uses a GitHub credential, not the Azure key checked at startup.
 
 **Recovery steps**
 
-1. Verify the env var name and value:
-
-   ```bash
-   env | grep -E '^AZUREOPENAI(API|ENDPOINT|MODEL)='
-   ```
-
-   Confirm `AZUREOPENAIAPI` is set and non-empty. If you see
-   `AZUREOPENAIKEY` instead, rename it.
-2. Re-pull the key from the Azure portal (Resource > Keys and
-   Endpoint > KEY 1) and re-export. Compare the first 4 and last 4
-   characters; mid-string drift from a copy/paste is common.
-3. Confirm the endpoint matches the resource that owns the key.
-4. If the key is fresh and the endpoint matches, check
-   `Access control (IAM)` on the resource for your identity.
+1. In the failing shell or job, run `hopper --doctor`. For Azure, look for
+   an `azure` row and a credential marked present. This checks host name
+   resolution, key **presence**, and how many models you configured locally.
+   It does not authenticate or test access to any deployment. Do not print
+   the environment, the credential file, or even part of the key.
+2. For an Azure request, open **Keys and Endpoint** on the intended Azure
+   OpenAI resource. Re-enter its endpoint and one current key together using
+   the [hidden prompt for your shell](prerequisites.md#quick-setup), then
+   retry once in that terminal. For a [Copilot route](../README.md#github-copilot),
+   check the GitHub sign-in or supplied token instead of rotating an Azure key.
+3. If the retry works, update the source used by the failing process (for
+   example, the CI secret) and restart that process or job. If Azure still
+   rejects the key, ask the resource owner whether key-based access is
+   permitted. If an Azure key **was exposed**, have its owner rotate it in
+   Azure and update every consumer. Never include a key or credential dump
+   in a ticket.
 
 ---
 

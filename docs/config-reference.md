@@ -1,200 +1,239 @@
-# `.azureopenai-cli.json` -- Config Reference
+# Configuration reference
 
-A local JSON file that lets you define model aliases, a default model, and
-preference defaults so you don't have to pass `--model`, `--temperature`,
-`--max-tokens`, etc. on every invocation.
+For your first reply, follow the [first run](../README.md#first-run) or
+[Azure setup by environment](prerequisites.md). Once configured, you can
+name deployments with aliases, choose a model, and route that model to a
+different provider. These are separate decisions: an alias is not a route.
+Hopper keeps the `az-ai` directory and `.azureopenai-cli.json` filename
+for compatibility; they do not require a separate installation.
 
-> Scope: **v2.0.0+** (`hopper`, formerly `az-ai`). v1 reads a compatible subset (see
-> [v1→v2 migration guide](migration-v1-to-v2.md) once published).
+## Model aliases
 
----
+Use the deployment name you actually assigned in Azure (here, `gpt-4o-mini`).
+These commands edit or inspect local settings; none calls a provider:
 
-## TL;DR
-
-```bash
-# Copy the sample into your home directory
-curl -sSL https://raw.githubusercontent.com/SchwartzKamel/hopper/main/docs/examples/azureopenai-cli.sample.json \
-  -o ~/.azureopenai-cli.json
-
-# Or use the CLI
+```sh
 hopper --set-model fast=gpt-4o-mini
-hopper --set-model smart=gpt-4o
 hopper --config set default_model=fast
-hopper --config set defaults.temperature=0.7
-
-# Verify
-hopper --config list
-hopper --models
 hopper --current-model
+hopper --model fast --why-this-model
 ```
 
-Now `hopper --model smart "…"` resolves `smart` → `gpt-4o` automatically,
-and omitting `--model` uses `fast`.
+`--set-model alias=deployment` saves the mapping; it doesn't create a
+deployment or switch the default after the first alias. `--current-model`
+prints the saved `default_model` (here `fast`), not the effective model for
+chat. With no saved default it prints a notice and exits 1, even if
+`AZUREOPENAIMODEL` is set. Use `--model fast` for one invocation.
 
----
+### File locations
 
-## Sample file
+The [sample JSON](examples/azureopenai-cli.sample.json) shows the `models`
+map and `default_model`. `--config <path>` reads that file alone. Otherwise
+Hopper reads `./.azureopenai-cli.json` before `~/.azureopenai-cli.json`;
+it uses the first loadable file, not a merge. Changes go back to the
+loaded file, or to the home file if none was loaded.
 
-See [`examples/azureopenai-cli.sample.json`](examples/azureopenai-cli.sample.json)
-for a drop-in starter. The full schema:
+`--config list` lists stored keys (`api_key` is redacted);
+`--config get models.fast` reads one alias. `--config show` prints a text summary;
+`--config show --json` returns structured settings. Neither checks that a
+deployment exists. `--config reset` **deletes** the selected config file.
+
+### Request settings
+
+The JSON file can store `defaults.temperature`, `defaults.max_tokens`,
+`defaults.timeout_seconds` and `defaults.system_prompt`. Normal chat does
+not apply these stored fields. For a setting that changes the request,
+use a flag, or its environment variable when the flag is absent:
+
+| Flag | Environment | Standard chat default |
+|---|---|---|
+| `--temperature` | `AZURE_TEMPERATURE` | `0.55` |
+| `--max-tokens` | `AZURE_MAX_TOKENS` | `10000` |
+| `--timeout` | `AZURE_TIMEOUT` | `120` seconds |
+| `--system` | `SYSTEMPROMPT` | Built-in system prompt |
+
+If a model rejects the temperature setting, Hopper retries once without
+it. It remembers that model in `temperature-rejecting-models` beside the
+prompt cache; removing the file lets later runs learn the setting again.
+
+## Choosing a model
+
+For normal chat, `--model` wins (aliases are expanded; other names are
+literal). Next comes `AZUREOPENAIMODEL`, a comma-separated list of deployment
+names. Hopper takes the first unless `--prefer` picks another. Two or more
+entries also restrict model choice: an explicit model must be listed or
+routed via `AZURE_FOUNDRY_MODELS` or `AZ_AI_COMPAT_MODELS`. With no Azure
+list, Hopper uses the [profile selection](#profiles) if active, then the
+saved `default_model`, then `gpt-4o-mini`.
+
+`hopper --models` (also `--list-models`) shows configured aliases and local
+Azure/Foundry settings; `--models --json` returns only the alias map.
+`hopper models list` instead shows the **local registry**, not a live list
+of models available to your account. Use `--why-this-model` to explain the
+picker without credentials or a request; it doesn't check a profile or the
+provider route. For example, in a POSIX shell:
+
+```sh
+AZUREOPENAIMODEL=gpt-4o,gpt-4o-mini hopper --prefer cost --why-this-model
+```
+
+`--prefer cost` ranks by `costTier` (`low`, `medium`, `high`), not by live
+prices. Missing tiers sort last; ties keep list order. The seed has no `latencyTier`
+(`fast`, `medium`, `slow`) or `qualityTier` (`premium`, `standard`, `basic`).
+To rank by those axes, start with the [registry JSON](../azureopenai-cli/Registry/registry.json)
+and add tiers to the entries named in your list. Save it as
+`~/.config/az-ai/registry.json`: **this file replaces the seed**, so keep
+every entry you still want. Without tier data the picker keeps list order.
+
+For a dollar estimate instead of a tier, try `hopper --estimate --model gpt-4o-mini "Hello"`.
+Add `--estimate-with-output 100` to include up to 100 output tokens. Use
+the actual model ID, not a local alias. The estimator uses local prices
+and approximate token counts, not a request or a quote.
+
+## Profiles
+
+Put named settings in `~/.config/az-ai/preferences.json`
+(`$XDG_CONFIG_HOME/az-ai/preferences.json` when set on Unix;
+`%APPDATA%\az-ai\preferences.json` on Windows). A minimal file is:
 
 ```json
 {
-  "models": {
-    "fast": "gpt-4o-mini",
-    "smart": "gpt-4o",
-    "reasoning": "gpt-5",
-    "cheap": "gpt-35-turbo"
-  },
-  "default_model": "fast",
-  "defaults": {
-    "temperature": 0.7,
-    "max_tokens": 4000,
-    "timeout_seconds": 90,
-    "system_prompt": "You are a terse, accurate assistant. No preamble, no sign-off."
-  }
+  "schema": "1",
+  "profiles": { "work": { "provider": "azure", "model": "gpt-4o-mini" } }
 }
 ```
 
-### Field reference
+Select it with `--profile work` or `AZ_PROFILE=work`; the flag wins.
+An unknown name passed to `--profile` is an error.
+`hopper --profile work --config show` includes the source of each choice
+under **Switch resolution**. The switch uses `--provider`, then `AZ_PROVIDER`,
+then the profile's `provider`, then its [default provider rules](adr/ADR-011-default-provider-heuristic.md).
+`AZ_MODEL` overrides the profile's `model`.
+For normal chat the `AZUREOPENAIMODEL` pick still comes before this
+switch-selected model. If the wizard set that list, use an explicit
+`--model` to override it for one call. Neither a profile nor `--provider`
+by itself changes the destination of a model.
 
-| Field | Type | Default | Notes |
-|---|---|---|---|
-| `models` | `{ alias: deployment }` | `{}` | Alias → Azure deployment name. Used by `--model <alias>`. Alias is arbitrary; deployment must match the name in your Azure OpenAI resource. |
-| `default_model` | string | `null` | Which alias in `models` to use when `--model` and `AZUREOPENAIMODEL` are both unset. |
-| `defaults.temperature` | float | model default | `0.0`-`2.0`. A model that accepts only its default (reasoning and "chat-latest" deployments) is retried once without it, with a note on stderr. |
-| `defaults.max_tokens` | int | model default | Caps completion length. gpt-5/o1/o3 enforce this as `max_completion_tokens` on the wire. |
-| `defaults.timeout_seconds` | int | `90` | Request timeout. |
-| `defaults.system_prompt` | string | none | Prepended to every request. Override per-call with `--system-prompt`. |
+## Env file format
 
-All `defaults.*` fields are **nullable** -- omit a field to use the built-in
-default instead of forcing `null`.
+Hopper probes for a project `.env` first. It also reads `~/.config/az-ai/env`
+(`%USERPROFILE%\.config\az-ai\env` on native Windows) and fills only empty
+or unset environment variables from it. The latter is the file to edit
+for Espanso, AHK, or other processes that don't run your shell profile.
+The wizard writes there on Unix with the default config location, but writes
+under `$XDG_CONFIG_HOME` if set, or `%APPDATA%` on Windows; the reader does
+not follow those alternate paths. See [Prerequisites](prerequisites.md)
+for the process-environment alternative.
 
----
+In the auto-loaded file, write one `KEY=value` per line. You can prefix
+it with `export` and a space. Surrounding quotes are stripped; comments
+starting with `#` go on their own lines. Hopper parses this as data: **don't source the
+sectioned file**. Put global names before the first section header:
 
-## File locations
+```ini
+AZUREOPENAIMODEL=gpt-4o-mini
+export AZURE_TIMEOUT="90"
 
-Looked up in this order (first match wins):
-
-1. `--config <path>` -- explicit override
-2. `./.azureopenai-cli.json` -- project-local (e.g., a repo's own config)
-3. `~/.azureopenai-cli.json` -- user-global
-4. Built-in defaults (no file)
-
-Project-local files override the user-global file, which is handy for
-team-shared prompts per repo without clobbering your personal setup.
-
-**Permissions.** On Unix-likes, `--set-model` and `--config set` chmod the
-file to `0600` (read-write owner only) so the file doesn't leak to other
-local users on shared machines.
-
----
-
-## Environment variables
-
-The CLI reads these environment variables at startup. See
-[Prerequisites](prerequisites.md) for the quick-start setup.
-
-### Core (Azure OpenAI)
-
-| Variable | Required | Purpose |
-|---|---|---|
-| `AZUREOPENAIENDPOINT` | **yes** | Azure OpenAI resource URL |
-| `AZUREOPENAIAPI` | **yes** | API key (note: **not** `KEY`) |
-| `AZUREOPENAIMODEL` | **yes** | Default model deployment. Supports **comma-separated** values: first = default, rest = allowed set. When only one model is listed, no allowlist is enforced. Example: `gpt-5.4-nano,gpt-4o-mini,gpt-4o` |
-
-### Foundry / GitHub Models routing
-
-These variables enable dual-provider routing (ADR-005). When configured,
-requests for specific models are sent to the Foundry endpoint instead of
-Azure OpenAI.
-
-| Variable | Required | Purpose |
-|---|---|---|
-| `AZURE_FOUNDRY_ENDPOINT` | no | Foundry / GitHub Models endpoint URL. When set (along with `AZURE_FOUNDRY_MODELS`), enables the Foundry routing path. |
-| `AZURE_FOUNDRY_KEY` | no | API key for the Foundry endpoint. Falls back to `AZUREOPENAIAPI` if unset. |
-| `AZURE_FOUNDRY_MODELS` | no | Comma-separated list of model names to route through Foundry instead of Azure OpenAI. Only models in this list are sent to the Foundry endpoint; all others use Azure OpenAI. |
-
-### Image generation
-
-| Variable | Required | Purpose |
-|---|---|---|
-| `AZURE_IMAGE_MODEL` | no | Image model deployment name for `--image` mode. Resolution order: `AZURE_IMAGE_MODEL` > first model in `AZURE_FOUNDRY_MODELS` > chat model fallback. Set via `make set-image-model MODEL=<name>` or export directly. |
-
-### Auto-loaded env file (`~/.config/az-ai/env`)
-
-At startup the CLI automatically loads `~/.config/az-ai/env` if it
-exists. The file uses shell `export KEY="value"` syntax:
-
-```bash
-# ~/.config/az-ai/env -- auto-loaded by hopper at startup
-export AZUREOPENAIENDPOINT="https://my-resource.openai.azure.com/"
-export AZUREOPENAIAPI="ab12cd34ef56..."
-export AZUREOPENAIMODEL="gpt-4o"
-
-# Optional Foundry routing
-export AZURE_FOUNDRY_ENDPOINT="https://models.inference.ai.azure.com"
-export AZURE_FOUNDRY_MODELS="gpt-5.4-nano,o3-mini"
+[provider:openai]
+# If storing the OpenAI credential here, the key name is API_KEY.
 ```
 
-**Behavior:**
+The recognized `[provider:NAME]` sections are `azure`, `openai`, `foundry`,
+`groq`, `together`, `cloudflare`, and `copilot`. Inside one, Hopper uppercases
+the key and adds `NAME_` unless it already starts with that prefix:
 
-- Variables already set in your shell are **not** overwritten (shell
-  profile wins).
-- Comments (`#`) and blank lines are ignored.
-- Surrounding single or double quotes on values are stripped.
-- Loading is silent -- a missing or unreadable file is not an error.
+- `API_KEY` under `openai`, `groq`, or `together` sets `OPENAI_API_KEY`,
+  `GROQ_API_KEY`, or `TOGETHER_API_KEY`. OpenAI also accepts `ORG_ID`.
+- Cloudflare needs both `API_TOKEN` and `ACCOUNT_ID` (or their full
+  `CLOUDFLARE_` names). For Copilot see [GitHub Copilot](#github-copilot).
+- Keep `AZUREOPENAI*`, `AZURE_FOUNDRY_*`, and `AZ_AI_*` above all headers.
+  For example, `KEY` under `foundry` would set `FOUNDRY_KEY`, not
+  `AZURE_FOUNDRY_KEY`. Unknown sections are skipped with a warning
+  (silent under `--raw` or `--json`).
 
-This is especially useful in contexts where the shell profile hasn't run
-(Espanso, AHK, cron, systemd). The file is written by `setup-secrets.sh`
-but can be created or edited manually.
+## Provider routing
 
----
+Normal chat checks for a configured Azure endpoint and key first. Once
+it has a model ID, Hopper chooses the destination in this order:
 
-## Precedence
+1. **Foundry / GitHub Models:** if `AZURE_FOUNDRY_ENDPOINT` is set and
+   the ID is in `AZURE_FOUNDRY_MODELS`, send it there. Use a trusted endpoint
+   and set its `AZURE_FOUNDRY_KEY`; if absent Hopper uses the configured Azure key.
+2. **OpenAI-compatible preset:** match the ID in `AZ_AI_COMPAT_MODELS`,
+   a comma-separated list of `preset:model` pairs. With `OPENAI_API_KEY`
+   supplied privately, for example, `AZ_AI_COMPAT_MODELS=openai:gpt-4o-mini`
+   and `--model gpt-4o-mini` send chat to OpenAI. Other presets are `groq`,
+   `together`, `cloudflare`, `copilot`, and `llamacpp`. A local llama.cpp
+   server needs `AZ_AI_LOCAL_PROVIDERS=1`; `AZ_AI_LLAMACPP_ENDPOINT`
+   overrides `http://localhost:8080/v1`.
+3. **Azure OpenAI:** otherwise the ID is a deployment on `AZUREOPENAIENDPOINT`.
 
-When resolving a setting, the CLI checks, in order (first wins):
+If a preset describes a model's features incorrectly, `AZ_AI_CAPABILITY_OVERRIDES`
+accepts comma-separated `preset:model:capability=bool` entries (`true` or `false`)
+for `tool_calls`, `streaming`, `vision`, and `json_mode`. This changes the
+preset's description, not the route or the separate [registry capability check](adr/ADR-013-capability-gate.md).
 
-1. **CLI flag** -- e.g., `--model`, `--temperature`, `--max-tokens`
-2. **Environment variable** -- e.g., `AZUREOPENAIMODEL` for the model name
-   (includes vars loaded from `~/.config/az-ai/env`)
-3. **Project-local config** -- `./.azureopenai-cli.json`
-4. **User-global config** -- `~/.azureopenai-cli.json`
-5. **Built-in default** -- `gpt-4o-mini` for model, provider defaults for rest
+Images use a separate choice: `AZURE_IMAGE_MODEL`, then the first
+`AZURE_FOUNDRY_MODELS` entry, then the chat model. See
+[image generation](../README.md#image-generation).
 
-Example:
+### GitHub Copilot
 
-```bash
-# Config has default_model=fast → gpt-4o-mini
-hopper "hi"                            # uses gpt-4o-mini (config)
-AZUREOPENAIMODEL=gpt-4o hopper "hi"    # uses gpt-4o (env beats config)
-hopper --model smart "hi"              # uses gpt-4o (smart alias, CLI beats env)
+Hopper calls `https://api.githubcopilot.com` directly. No Copilot SDK or
+Copilot CLI is needed. **Normal chat first checks for a configured Azure
+endpoint and key** (`AZUREOPENAIENDPOINT` and `AZUREOPENAIAPI`, or their
+stored equivalents). A GitHub credential alone won't pass this check;
+see [Azure setup](prerequisites.md). The wizard doesn't offer Copilot.
+The request to Copilot uses your GitHub credential, not your Azure key.
+
+Hopper takes the first nonblank token in this order: `COPILOT_GITHUB_TOKEN`,
+`GH_TOKEN`, `GITHUB_TOKEN`, then the result of `gh auth token`, which Hopper
+captures internally. The GitHub CLI (`gh`) is optional: sign in with
+`gh auth login` for the fallback, or supply a token via your secret manager.
+`--doctor` checks only the primary token variable for this preset; it can
+report a missing credential even when the fallback works.
+
+Choose a model your Copilot account can access and map it to `copilot`.
+`--provider copilot` alone doesn't do this. If the ID also matches a
+configured Foundry route, Foundry wins. For one POSIX invocation:
+
+```sh
+AZ_AI_COMPAT_MODELS=copilot:gpt-6-luna hopper --model gpt-6-luna "Reply with OK."
 ```
 
----
+In PowerShell, use the same window where you configured Azure. This
+assignment sets the route list for that session:
 
-## CLI cheatsheet
-
-```bash
-# Models
-hopper --set-model <alias>=<deployment>    # add an alias; first alias is auto-default
-hopper --models                            # list all aliases + mark default
-hopper --current-model                     # print default alias
-hopper --model <alias> "…"                 # use a specific alias
-hopper --model <deployment> "…"            # literal deployment also works
-
-# Config CRUD
-hopper --config show                       # dump as JSON
-hopper --config list                       # one "key=value" line per field
-hopper --config get <dotted.key>           # e.g., defaults.temperature
-hopper --config set <dotted.key>=<value>   # e.g., default_model=smart
-hopper --config reset                      # empty the file
-hopper --config <path>                     # use a specific file for this invocation
+```powershell
+$env:AZ_AI_COMPAT_MODELS = 'copilot:gpt-6-luna'
+hopper --model gpt-6-luna "Reply with OK."
 ```
 
-Dotted keys: `default_model`, `models.<alias>`, `defaults.<temperature|max_tokens|timeout_seconds|system_prompt>`.
+To keep the route across sessions, create or edit the [auto-loaded env file](#env-file-format).
+Put this line **before the first section header**, or add the pair to the
+existing `AZ_AI_COMPAT_MODELS` line to keep your other routes:
 
----
+```ini
+AZ_AI_COMPAT_MODELS=copilot:gpt-6-luna
+```
+
+Then run `hopper --model gpt-6-luna "Reply with OK."` in either shell.
+A nonempty process setting still wins over the file. If storing a token
+in the private file, `GITHUB_TOKEN` inside `[provider:copilot]` becomes
+`COPILOT_GITHUB_TOKEN`. Put `GH_TOKEN`, `GITHUB_TOKEN`, or `AZ_AI_COPILOT_ENDPOINT`
+in the **unsectioned** block if you mean that exact variable.
+
+Set `AZ_AI_COPILOT_ENDPOINT` only to a trusted Copilot host if your plan
+uses another one (for example `https://api.business.githubcopilot.com`).
+An explicit model ID wins over the adapter fallback `AZ_AI_COPILOT_MODEL`
+(`gpt-6-luna` if unset); that variable does not create a route. Hopper
+uses Responses for models such as `gpt-6-luna` and Chat Completions for
+models such as `claude-haiku-5.5` automatically. On Responses, tool loops
+resend their history instead of relying on a stored response ID.
+
+For a routed Copilot model, `--estimate` uses a per-model price snapshot
+(dated in the estimate). An unpriced model gets a `$?` note: zero in the
+numeric fields does **not** mean free.
 
 ## WSL gotchas
 
@@ -208,17 +247,18 @@ When you run `hopper` inside WSL, `~/.azureopenai-cli.json` means
 `/home/<you>/.azureopenai-cli.json` (Linux), **not**
 `C:\Users\<you>\.azureopenai-cli.json` (Windows).
 
-If you already have a config on the Windows side, symlink it:
+If you already have an aliases-only config on the Windows side, symlink it
+(replace `<YourName>` with your Windows account folder):
 
 ```bash
 # From inside WSL
-ln -s /mnt/c/Users/<YourName>/.azureopenai-cli.json ~/.azureopenai-cli.json
+ln -s "/mnt/c/Users/<YourName>/.azureopenai-cli.json" ~/.azureopenai-cli.json
 ```
 
 Or copy it:
 
 ```bash
-cp /mnt/c/Users/<YourName>/.azureopenai-cli.json ~/
+cp "/mnt/c/Users/<YourName>/.azureopenai-cli.json" ~/
 ```
 
 If you run **both** `hopper` (Windows binary via espanso) and `hopper`
@@ -227,30 +267,20 @@ sync -- a symlink is the zero-maintenance option.
 
 ### 2. File permissions surprise on `/mnt/c/...`
 
-Windows drives mounted in WSL (`/mnt/c/…`) don't honor Unix `chmod`.
-`--set-model` will succeed but the 0600 permission is a no-op. Your
-Azure API key sitting in an Azure shell wrapper around the config is
-still only as safe as Windows NTFS permissions make it. If that
-matters for your threat model, keep the config inside your WSL home
-(`~/…`) on the ext4 filesystem, where `0600` is enforced.
+On a Windows drive mounted under `/mnt/c`, the Windows ACL still applies;
+don't rely on `chmod` alone to protect a private file there. In the WSL
+home, Unix permissions apply. Keep the env file private on each host.
 
 ### 3. Line endings
 
-If you edit the config with Notepad or a Windows editor, it may
-write CRLF line endings. The parser tolerates it (JSON doesn't care
-about newline style within whitespace), but if you ever `cat` the
-file from Windows into a here-doc on Linux, the stray `\r` can
-corrupt the last value. Stick to a Unix-aware editor (VS Code with
-"LF" in the status bar, `vim`, `nano`) when editing from WSL.
+Both the JSON reader and the env-file reader accept LF or CRLF. Edit
+the file in place; it doesn't need to be passed through a shell.
 
 ### 4. Path precedence when `hopper` runs from `cmd.exe` inside WSL
 
-If you wrap `wsl hopper …` inside a Windows espanso trigger, the
-current working directory on the WSL side is **your WSL home**, not
-the Windows directory you launched from. So the project-local
-precedence (`./.azureopenai-cli.json`) points at your WSL `~/` by
-default, not at a Windows project folder. To pin a project config
-across the boundary, use `--config /path/to/cfg.json` explicitly.
+A Windows Espanso trigger and a WSL terminal can start in different
+working directories. To pin an existing project config across the
+boundary, use `--config /path/to/cfg.json` explicitly.
 
 ### 5. Shared espanso triggers across Linux and Windows
 
@@ -258,52 +288,45 @@ Your Linux and Windows espanso configs may both call `hopper`. The
 two hosts have independent config files. If you want identical
 behavior, either:
 
-- Keep one config on Windows (`C:\Users\<you>\.azureopenai-cli.json`)
-  and symlink it into WSL (case 1 above), **and** sync that same
-  file path into your Windows `%USERPROFILE%\.azureopenai-cli.json`
-  if the Windows `hopper.exe` (or its old name `az-ai.exe`) looks there too, or
+- Keep an aliases-only config at `%USERPROFILE%\.azureopenai-cli.json`
+  on Windows and symlink it into WSL (case 1 above), or
 - Keep separate configs per host and accept the drift.
 
 ### 6. Environment variables cross the boundary, config files don't
 
-If your espanso config on Windows sets `AZUREOPENAIMODEL=…` and
-shells out to `wsl hopper …`, WSL inherits that env via
-`/etc/wsl.conf` or `WSLENV`. But the config **file** does not
-travel; only the symlink or copy trick above does. Because env
-beats config in the precedence chain (see above), a stray env
-var from the Windows side can silently override your WSL config.
-Confirm with `hopper --config show` and `env | grep AZURE`.
+If Windows forwards `AZUREOPENAIMODEL` into WSL (for example via
+`WSLENV`), it overrides the saved default there. The config **file**
+does not travel. Run `hopper --config show` in the same environment
+as your trigger to inspect the model source without dumping credentials.
 
-See also the [Espanso + AHK integration guide](espanso-ahk-integration.md)
-for full Path A (Windows-native) and Path B (WSL) setups that use
-this config file consistently across both hosts.
+See the [Espanso + AHK integration guide](espanso-ahk-integration.md)
+for native Windows and WSL examples.
 
 ---
 
 ## Troubleshooting
 
-**`[WARNING] Config file '…' has invalid JSON: …`**
-> Your file has a syntax error. Run `jq . ~/.azureopenai-cli.json` to
-> find the offending position. Common culprits: trailing commas
+**`[WARNING] Config file '...' has invalid JSON: ...`**
+> Your file has a syntax error. Check the reported position in your
+> editor. Common culprits: trailing commas
 > (not allowed in JSON), smart quotes pasted from a doc, unescaped
 > backslashes in Windows paths inside `system_prompt`.
 
-**`[WARNING] Permission denied reading config '…'`**
+**`[WARNING] Permission denied reading config '...'`**
 > The file exists but your user can't read it. On WSL this often
 > happens with configs placed on `/mnt/c` that were created by the
 > Windows side under a different ACL. Copy into `~/` (ext4) or run
 > `sudo chown $USER ~/.azureopenai-cli.json` if it's a Linux file.
 
-**`--current-model` prints nothing**
-> `default_model` isn't set. Fix with:
-> `hopper --config set default_model=<one-of-your-aliases>`.
+**`--current-model` says "No default model set."**
+> No `default_model` was saved in the selected JSON file. If `fast`
+> is one of your aliases, use `hopper --config set default_model=fast`.
 
 **Alias resolves to itself (literal deployment)**
 > If you pass `--model smart` but `smart` isn't in the `models`
-> map, the CLI falls through to using `smart` as a literal Azure
-> deployment name. Azure will respond `DeploymentNotFound`. Fix
-> with `--set-model smart=<actual-deployment>` or `--models` to
-> see what you've got.
+> map, the CLI uses `smart` literally. A multi-model allowlist may
+> reject it locally, or Azure may return `DeploymentNotFound`. Use
+> `--models` to check the map, then assign the alias to a real deployment.
 
 **Config writes silently disappear on Windows**
 > Check that `%USERPROFILE%\.azureopenai-cli.json` isn't being
@@ -315,29 +338,15 @@ this config file consistently across both hosts.
 
 ## Security notes
 
-- **Never put your API key or endpoint in this file.** Use the
-  `AZUREOPENAIENDPOINT` / `AZUREOPENAIAPI` environment variables
-  (or `~/.config/az-ai/env`).
-  The CLI intentionally provides no config-file slot for credentials
-  -- config files get committed, shared, or synced; env vars don't.
-- **`~/.config/az-ai/env` should be chmod `0600`.**
-  `setup-secrets.sh` sets this automatically. If you create the file
-  manually, run `chmod 600 ~/.config/az-ai/env` to keep credentials
-  owner-only.
-- **`shell_exec` scrubs sensitive env vars** from child processes.
-  All credential variables (`AZUREOPENAIAPI`, `AZUREOPENAIENDPOINT`,
-  `AZUREOPENAIMODEL`, `AZURE_FOUNDRY_ENDPOINT`, `AZURE_FOUNDRY_KEY`,
-  `AZURE_FOUNDRY_MODELS`, `AZURE_IMAGE_MODEL`) plus `GITHUB_TOKEN`,
-  `GH_TOKEN`, `OPENAI_API_KEY`, and `ANTHROPIC_API_KEY` are removed
-  from the child environment so an LLM-crafted `printenv` cannot
-  leak them.
-- **`system_prompt` is not secret.** It's echoed by `--config show`
-  and included in request bodies that can be captured by Fiddler /
-  Wireshark / network telemetry. Treat it as public.
-- **Team-shared project configs** (a `./.azureopenai-cli.json`
-  checked in with a repo) should contain only model aliases and
-  `defaults.system_prompt` for that project -- never anything user-
-  specific.
+- Supply `AZUREOPENAIENDPOINT` and `AZUREOPENAIAPI` via the environment
+  or a private env file. Existing `.azureopenai-cli.json` files can
+  contain `endpoint` and `api_key` as fallbacks. Don't put keys in a
+  shared config, type them on a command line, or print either file.
+- The wizard writes **plaintext**, not a keychain. On Unix keep the
+  env file and backups owner-only (`0600`); on Windows restrict the
+  file's ACL. Keep both out of version control.
+- Keep secrets out of system prompts: prompts are sent to the model,
+  and stored defaults are displayed by `--config show`.
 
 ---
 
@@ -345,6 +354,4 @@ this config file consistently across both hosts.
 
 - [Prerequisites](prerequisites.md) -- environment variables
 - [Use cases: config integration](use-cases-config-integration.md)
-- [Espanso + AHK integration](espanso-ahk-integration.md) -- Path A/B,
-  full WSL wiring
 - [Observability](observability.md) -- `--telemetry`, cost events

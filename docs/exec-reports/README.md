@@ -2,7 +2,7 @@
 
 > *"What's the deal with ... shipping software?"*
 
-A post-facto log of every fleet-mode coding session on `azure-openai-cli`.
+A log of the fleet's work on Hopper (formerly `azure-openai-cli`).
 Each episode captures what the cast built, who showed up, what went
 sideways, and what we learned -- structured like a proper TV show
 because the [cast itself is](../../AGENTS.md).
@@ -14,7 +14,7 @@ because the [cast itself is](../../AGENTS.md).
 | **S01** | The Pilot Years                          | Aired (back-fill pending)        | --        |
 | **S02** | Production & Polish (v2 era)             | In production (24-arc + specials) | --        |
 | **S03** | Local & Multi-Provider                   | Aired (30 episodes; index back-fill pending) | [s03-blueprint.md](s03-blueprint.md) |
-| **S04** | Model Intelligence                       | In production (E01-E34 + 12 specials aired) | [s04-blueprint.md](s04-blueprint.md) |
+| **S04** | Model Intelligence                       | In production (E01-E35 + 12 specials aired) | [s04-blueprint.md](s04-blueprint.md) |
 | **S05** | Protocols & Plugins (incl. MCP)          | Pre-production                  | [s05-blueprint.md](s05-blueprint.md) |
 | **S06** | Dogfooding (`az-ai` is the main tool)    | Pre-production (showrunner override) | [s06-blueprint.md](s06-blueprint.md) |
 | **S07+** | Roadmap pad (Enterprise, Multimodal, ...) | Slate                            | [seasons-roadmap.md](seasons-roadmap.md) |
@@ -111,6 +111,7 @@ range recorded in each report. E06 is the mid-season cast-balance audit.
 | S04E32   | *The Tap*              | [s04e32-the-tap.md](s04e32-the-tap.md) | packaging | The Homebrew tap and Scoop bucket now exist and are mirrors of `packaging/`, published by a script that refuses a wrong pin and publishes both or neither; `brew install schwartzkamel/tap/hopper` verified from GitHub |
 | S04E33   | *The Mirror*           | [s04e33-the-mirror.md](s04e33-the-mirror.md) | CI | A published image is copied to the repository's new registry path by digest (never rebuilt, never re-attested), by a tested script behind a manual workflow |
 | S04E34   | *The New Image Path*   | [s04e34-the-new-image-path.md](s04e34-the-new-image-path.md) | docs + release | v2.4.0's image is at the new path (same digest, public, provenance verifies); docs say so, the old path is frozen not erased, and seven attestation commands my S04E31 sweep broke are fixed |
+| S04E35   | *The First Answer*     | [s04e35-the-first-answer.md](s04e35-the-first-answer.md) | docs | Eight reader stories turn contradictory setup, Copilot, and release instructions into one path to a first answer. |
 | S04SP1   | *The Reruns*           | [s04sp1-the-reruns.md](s04sp1-the-reruns.md) | `eecfd74` | Release matrix retag after v2.2.0 |
 | S04SP2   | *The Stenographer*     | [s04sp2-the-stenographer.md](s04sp2-the-stenographer.md) | docs-only | Paperwork audit; artifact contract locked for v2.3.0 |
 | S04SP3   | *The Pre-Push*         | [s04sp3-the-pre-push.md](s04sp3-the-pre-push.md) | `1c8c787` | Pre-push docs-lint after ten consecutive red runs |

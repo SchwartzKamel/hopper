@@ -6,8 +6,8 @@
 
 ## Where the architecture lives
 
-The system (`azureopenai-cli/`, shipped in v2.0.0) is documented across
-several focused files rather than a single monolith. Start here:
+[Hopper's source](azureopenai-cli/) keeps its pre-rename directory name.
+Start with the guide for the behavior you want to understand:
 
 | Topic | Canonical doc |
 |---|---|
@@ -15,7 +15,7 @@ several focused files rather than a single monolith. Start here:
 | Migration guide (v1 → v2 flags, env vars, exit codes) | [`docs/migration-v1-to-v2.md`](docs/migration-v1-to-v2.md) |
 | Use-case walkthroughs (standard, `--agent`, Ralph, Squad, config) | [`docs/use-cases.md`](docs/use-cases.md) and siblings (`use-cases-agent.md`, `use-cases-ralph-squad.md`, `use-cases-standard.md`, `use-cases-config-integration.md`) |
 | Configuration reference (env vars, `~/.azureopenai-cli.json`, precedence) | [`docs/config-reference.md`](docs/config-reference.md) |
-| Provider routing (Azure OpenAI vs Foundry dispatch) | [`docs/adr/ADR-005-foundry-routing.md`](docs/adr/ADR-005-foundry-routing.md) |
+| Chat dispatch: Foundry, compatible endpoints (including GitHub Copilot), or Azure | [Provider routing](docs/config-reference.md#provider-routing); [original Foundry decision](docs/adr/ADR-005-foundry-routing.md) |
 | Model resolution chain (allowlist, aliases, fallback) | [`docs/adr/ADR-009-default-model-resolution.md`](docs/adr/ADR-009-default-model-resolution.md) |
 | Security posture, threat model, vulnerability reporting | [`SECURITY.md`](SECURITY.md) and [`docs/security/`](docs/security/) |
 | Observability, logs, metrics, OTEL wiring | [`docs/observability.md`](docs/observability.md) |
@@ -28,11 +28,9 @@ several focused files rather than a single monolith. Start here:
 - **Source tree:** `azureopenai-cli/` -- `Program.cs`, `Ralph/`, `Squad/`,
   `Tools/`, `Observability/`, `Cache/`, `Theme.cs`, `UserConfig.cs`,
   `JsonGenerationContext.cs`.
-- **Distribution:** self-contained AOT binaries (`linux-x64`,
-  `linux-musl-x64`, `osx-arm64`, `win-x64`) via GitHub Releases; Docker
-  image at `ghcr.io/schwartzkamel/azure-openai-cli/az-ai`. macOS Intel
-  (`osx-x64`) is no longer in the release matrix as of v2.0.4 -- see
-  [`CHANGELOG.md`](CHANGELOG.md).
+- **Distribution:** one Hopper release, six self-contained native archives,
+  and the OCI image `ghcr.io/schwartzkamel/hopper`. `az-ai` is a compatibility
+  command in the same install. See the [artifact inventory](docs/release/artifact-inventory.md).
 - **Startup sequence:** `DotEnv.Load()` → `LoadConfigEnv()`
   (`~/.config/az-ai/env`, shell `export KEY="value"` format, does not
   overwrite existing env vars) → arg parsing → telemetry init → `RunAsync`.
@@ -40,24 +38,22 @@ several focused files rather than a single monolith. Start here:
   runtime. Neither is baked into images; inject via `--env-file` or
   bind-mount. See [`SECURITY.md`](SECURITY.md) §Credential handling and
   [`README.md`](README.md) §Security.
-- **Client construction:** `BuildChatClient()` (Program.cs) is a factory
-  that dispatches to **Azure OpenAI** (`AzureOpenAIClient`) or **Foundry**
-  (`OpenAI.ChatClient` + `FoundryAuthPolicy`) based on env vars.
-  `AZURE_FOUNDRY_ENDPOINT` + `AZURE_FOUNDRY_MODELS` opt a model into the
-  Foundry path; everything else stays on Azure OpenAI. See
-  [ADR-005](docs/adr/ADR-005-foundry-routing.md).
+- **Chat client:** normal chat first checks for an Azure endpoint and key.
+  `BuildChatClientCore()` in `Program.cs` then routes the resolved model:
+  a configured Foundry match takes priority, followed by an `AZ_AI_COMPAT_MODELS`
+  mapping, otherwise Azure OpenAI. The [`copilot` preset](docs/config-reference.md#github-copilot)
+  uses the GitHub Copilot API and a GitHub credential directly, not the Copilot SDK.
 - **Image generation:** `BuildImageClient()` constructs an image client
-  using the same dual-provider dispatch. `RunImageGeneration()` sends the
+  for Azure OpenAI or Foundry, not the chat adapter presets. `RunImageGeneration()` sends the
   prompt, saves the PNG (or emits base64 in `--raw` mode), and invokes
   `ClipboardImageWriter` to copy the result to the system clipboard.
   Model resolution: `AZURE_IMAGE_MODEL` > first model in
   `AZURE_FOUNDRY_MODELS` > chat model fallback. Works with Azure OpenAI
   (DALL-E) and Foundry (FLUX.2-pro).
-- **Model resolution:** CLI flag → `AZUREOPENAIMODEL` (comma-separated;
-  first = default, all = allowlist) → `UserConfig.ResolveSmartDefault()` →
-  hardcoded fallback (`gpt-4o-mini`). Allowlist is enforced when multiple
-  models are configured. See
-  [ADR-009](docs/adr/ADR-009-default-model-resolution.md).
+- **Model resolution:** `--model` can select an alias or a literal ID.
+  `AZUREOPENAIMODEL`, profiles, and saved defaults feed the picker. Selection
+  is separate from network routing; the [configuration reference](docs/config-reference.md#choosing-a-model)
+  describes the order and when the allowlist applies.
 - **Agent framework:** v2 uses **Microsoft Agent Framework**
   (`Microsoft.Agents.AI`) in-process for tool-calling and Ralph
   iterations -- it does **not** shell out to child CLIs via `Process.Start`

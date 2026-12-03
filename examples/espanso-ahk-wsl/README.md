@@ -1,19 +1,11 @@
 # hopper Espanso + AutoHotkey Kit (WSL edition)
 
-Turnkey text-expansion kit for [`hopper`](https://github.com/SchwartzKamel/hopper)
-on a **WSL-on-Windows** setup. Every snippet is paste-ready, uses `--raw`, routes
-spinner noise to `/dev/null` / `NUL`, and sends user input over **stdin** (never
-shell-interpolated args).
+Use these match files and hotkeys once [Hopper works in a terminal](../../README.md#first-run).
+For a single clipboard trigger, start with the [short guide](../../docs/espanso-ahk-integration.md).
+Paths such as `espanso/ai.yml` below are relative to `examples/espanso-ahk-wsl/` in this checkout.
 
-> **Renamed.** The command was `az-ai`; it is now `hopper`. **Nothing you already set up breaks:**
-> `az-ai` is installed as an alias (`make install` and the release archives do it), the wrapper
-> `az-ai-wrap` still works, and your settings stay in `~/.config/az-ai/`. The files in this kit
-> call `hopper`. If your install predates the rename and only has `az-ai`, either upgrade, or
-> run `sudo ln -s "$(command -v az-ai)" /usr/local/bin/hopper` once.
->
-> **Latency budget:** plan for **2-3 s** per response in steady state. First call
-> after a warm-less WSL distro may add ~1 s. Azure round-trip dominates; local
-> overhead is <100 ms on either path below.
+The files in this kit call `hopper`. Upgrade if your install only has `az-ai`.
+Current archives also include the old command, and your settings stay in `~/.config/az-ai/`.
 
 ---
 
@@ -27,7 +19,7 @@ shell-interpolated args).
 | `espanso/ai-windows-to-wsl.yml`| Espanso matches for **Option B** (Espanso on Windows → `wsl.exe`). |
 | `espanso/ai-macos.yml`         | Espanso matches for **Option C** (Espanso on macOS, native). |
 | `ahk/hopper.ahk`                | AutoHotkey v2 script for global Windows hotkeys (Ctrl+Shift+A, Ctrl+Shift+E, etc.) → WSL. |
-| `wsl-wrapper/hopper-wrap.sh`    | Optional login-shell wrapper so Windows callers inherit env vars. |
+| `wsl-wrapper/hopper-wrap.sh`    | WSL launcher required by the supplied AutoHotkey script; optional for a direct `hopper` invocation. |
 
 ### Prompt Templates (NEW)
 
@@ -46,14 +38,8 @@ shell-interpolated args).
 
 **Pick one Espanso option** (A, B, or C) for your platform. **AHK is independent** and complements A or B. **Prompt templates are optional** — use them if you want structured output for planning, architecture, code generation, data workflows, or cost analysis.
 
-> **No GPU? No problem.** This kit works with **just Azure creds** -- no
-> Docker, no systemd, no NIM. Follow §1 and skip the entire "Local NIM
-> (optional)" section at the bottom. Every trigger (`:aifix`, `:airw`,
-> `:aitldr`, `:aiexp`, `:aic`, `:ai`, `:aishort`, `:aiyml`) routes to
-> Azure with a 2-3 s budget and no local footprint. The local-NIM path
-> is a **later upgrade** for users on Blackwell-class hardware who want
-> sub-second `:aifix` / `:airw`;
-> see [`docs/nim-setup.md`](../../docs/nim-setup.md) when you're ready.
+Use your configured Azure deployment for the first trigger; it does not need
+a local GPU or container runtime. [NIM setup](../../docs/nim-setup.md) is optional.
 
 ---
 
@@ -63,80 +49,37 @@ All commands below run **inside WSL** (Ubuntu 24.04 assumed).
 
 ### 1.1 Install the Linux AOT binary
 
-```bash
-# From the repo root, or download from Releases:
-cd ~/tools/azure-openai-cli
-make publish-aot
-sudo install -m 0755 dist/aot/hopper /usr/local/bin/hopper
-sudo ln -sf hopper /usr/local/bin/az-ai   # the old name keeps working
-hopper --help | head -5
-```
+[Install Hopper](../../README.md#install) **inside WSL** and check `hopper --version --short`.
+The Windows `hopper.exe` isn't the command used by this kit.
 
 ### 1.2 Set up credentials
 
-**Preferred (v2.1.1+):** write a config-env file that `hopper` auto-loads on
-every invocation -- no shell-profile hook needed, and non-login contexts
-(Espanso, AHK, cron) pick up the vars automatically:
-
-```bash
-mkdir -p ~/.config/az-ai
-cat > ~/.config/az-ai/env <<'EOF'
-AZUREOPENAIENDPOINT="https://YOUR-RESOURCE.openai.azure.com"
-AZUREOPENAIAPI="YOUR-API-KEY"
-AZUREOPENAIMODEL="gpt-4o-mini"
-EOF
-chmod 600 ~/.config/az-ai/env
-```
-
-**Alternative:** export in `~/.bashrc` (works but requires `hopper-wrap` for
-Windows-side callers since `wsl.exe` skips login profiles):
-
-```bash
-cat >> ~/.bashrc <<'BASHRC'
-
-# --- hopper (Azure OpenAI CLI) ---
-export AZUREOPENAIENDPOINT="https://YOUR-RESOURCE.openai.azure.com"
-export AZUREOPENAIAPI="YOUR-API-KEY"
-export AZUREOPENAIMODEL="gpt-4o-mini"
-BASHRC
-
-source ~/.bashrc
-```
-
-> Keep credentials inside WSL only -- do **not** forward them through `WSLENV`
-> from the Windows side. Smaller blast radius, simpler compliance story.
->
-> If both `~/.config/az-ai/env` and shell-exported vars exist, the shell
-> export wins (auto-load never overwrites an already-set variable).
+Run `hopper --setup` in a WSL terminal and select `azure`. With the default config location
+the wizard writes `~/.config/az-ai/env`, which Hopper reads even without a shell profile.
+If you use a custom `XDG_CONFIG_HOME`, see [Prerequisites](../../docs/prerequisites.md).
+Keep the key inside WSL; do not forward it via `WSLENV`. Existing environment variables win over the file.
 
 ### 1.3 Verify the happy path
 
 ```bash
-echo "say hello in 3 words" | hopper --raw 2>/dev/null
+echo "say hello in 3 words" | hopper --raw
 # → should print ~3 words, no spinner, no trailing newline, exit 0
 ```
 
 If that fails, **fix it before continuing** -- every path below depends on it.
 
-### 1.4 Install the optional wrapper (Option B / AHK with bashrc-only creds)
+### 1.4 Install the wrapper for AutoHotkey
 
-> **v2.1.1+ users who store creds in `~/.config/az-ai/env` (section 1.2) can
-> skip this step** -- `hopper` auto-loads that file at startup, even in
-> non-login shells. The wrapper is only needed if creds live exclusively in
-> `~/.bashrc`.
-
-`wsl.exe` does **not** start a login shell by default, so `~/.bashrc` isn't
-sourced and env vars are missing. Install the wrapper:
+The supplied AHK script calls `hopper-wrap` (or its old name `az-ai-wrap`) by name.
+Install the wrapper inside WSL even when Hopper can already find its settings. For an
+Espanso trigger that calls `hopper` directly, this step is optional.
 
 ```bash
 sudo install -m 0755 wsl-wrapper/hopper-wrap.sh /usr/local/bin/hopper-wrap
 sudo ln -sf hopper-wrap /usr/local/bin/az-ai-wrap   # existing AHK/Espanso configs keep working
 # Smoke test:
-echo "test" | /usr/local/bin/hopper-wrap --raw 2>/dev/null
+echo "test" | /usr/local/bin/hopper-wrap --raw
 ```
-
-Windows-side callers (Espanso-on-Windows, AHK) should invoke `hopper-wrap`
-instead of `hopper`. Inside WSL, either one works.
 
 ### 1.5 Install a clipboard tool (Option A only)
 
@@ -198,8 +141,7 @@ espanso start
 ### Drop in the match file
 
 ```powershell
-# %APPDATA% resolves to C:\Users\<you>\AppData\Roaming
-copy espanso\ai-windows-to-wsl.yml %APPDATA%\espanso\match\ai.yml
+Copy-Item espanso\ai-windows-to-wsl.yml "$env:APPDATA\espanso\match\ai.yml"
 espanso restart
 ```
 
@@ -220,7 +162,7 @@ VS Code, Terminal, any Cocoa text field).
 
 ### Prerequisites
 
-1. Install `hopper` (the AOT binary or via `dotnet tool`).
+1. [Install the native binary](../../README.md#install).
 2. Set up credentials in `~/.config/az-ai/env` (same as section 1.2, works on
    macOS too).
 3. **Accessibility permission:** the first time a trigger fires, macOS will
@@ -301,7 +243,8 @@ skipped. Two fixes:
 
 1. **(v2.1.1+ recommended)** Put credentials in `~/.config/az-ai/env`
    (section 1.2). `hopper` auto-loads this file at startup regardless of shell
-   context -- no wrapper needed.
+   context. A direct Espanso match needs no wrapper; the supplied AHK script
+   still calls the wrapper by name.
 2. **Legacy:** Use `hopper-wrap` (section 1.4) -- it sources `~/.bashrc`
    explicitly before forwarding args.
 
@@ -314,7 +257,7 @@ genuinely need a Windows env var visible inside WSL:
 setx WSLENV "SOME_VAR/u:$env:WSLENV"
 ```
 
-(But for `hopper` secrets -- don't. Put them in `~/.bashrc` inside WSL.)
+(For Hopper credentials use the WSL setup in section 1.2 instead.)
 
 ### 6.3 Clipboard bridging
 
@@ -338,42 +281,35 @@ pasted output, add `| tr -d '\r'` at the end of the command.
 
 ### 6.5 Spinner / stats leaking into pasted text
 
-Every command in this kit routes stderr to `/dev/null` (Linux) or `NUL`
-(Windows). If you customize a snippet, **keep the redirect** -- and keep
-`--raw`. Defense-in-depth against both spinner and usage-stats leakage.
+Keep `--raw` and insert only stdout into the editor. If a match gives a
+blank result, run its command in a terminal **without** stderr redirection
+so you can see the error.
 
 ### 6.6 Input sanitization -- why stdin not args
 
-Form-entered text and clipboard contents are piped via **stdin** in every
-trigger. This means a user typing `$(rm -rf ~)` into a form pops up as literal
-text -- it is **not** evaluated by the shell, because it never appears inside
-the command string. Do **not** refactor triggers to interpolate form values
-directly into `cmd:` strings; that reintroduces a shell-injection surface.
-
-The one place where Espanso text substitution is unavoidable (the form body
-going into a heredoc) uses a **quoted heredoc delimiter** (`<<'__AZ_AI_EOF__'`),
-which disables all shell expansion inside the body.
+Clipboard matches can pipe text to Hopper without inserting it into a command.
+Prefer those for arbitrary or untrusted text. Some form matches substitute input
+into shell text before the shell starts; a quoted heredoc is not an input boundary.
+When adding a match, keep command text fixed and pass the input separately.
 
 ### 6.7 WSL binary lives on a Windows drive
 
-Don't install `hopper` into `/mnt/c/...`. Every syscall pays for 9P translation
-and cold-start balloons from ~10 ms to ~150 ms. Install into `/usr/local/bin`
-on the ext4 root.
+For a WSL trigger, install the Linux binary on the Linux filesystem rather
+than launching it from `/mnt/c`. The wrapper and `hopper` must both be on
+the path visible to the caller.
 
 ### 6.8 Quick diagnostic checklist
 
 ```bash
-# Inside WSL:
-which hopper && which hopper-wrap
-echo $AZUREOPENAIENDPOINT ; echo $AZUREOPENAIMODEL
-echo "ping" | hopper --raw 2>/dev/null
-
-# From Windows PowerShell:
-wsl.exe -e /usr/local/bin/hopper-wrap --raw "ping" 2>$null
-"ping" | wsl.exe -e /usr/local/bin/hopper-wrap --raw 2>$null
+# Inside WSL: confirm installation, then check credential presence without printing the key.
+command -v hopper
+hopper --doctor
 ```
 
-All four should print a short response in under 3 s.
+```powershell
+# From Windows PowerShell, after installing the wrapper: make one actual request.
+"Say hello." | wsl.exe -e /usr/local/bin/hopper-wrap --raw
+```
 
 ---
 
@@ -381,9 +317,8 @@ All four should print a short response in under 3 s.
 
 - **Option A vs B vs C.** Where do you do most of your text work? Linux-side →
   Option A (simplest). Windows-side apps → Option B. macOS → Option C.
-- **`gpt-4o-mini` as the default model.** Fastest, cheapest, plenty smart for
-  text-expansion transforms. Override with `AZUREOPENAIMODEL` if you want
-  `gpt-4o`.
+- **Model choice.** Use a deployment your account can access. Measure a real
+  trigger before switching models to reduce cost or latency.
 - **Persona system (`:aic`).** The `:aic` trigger assumes you've run
   `hopper --squad-init` at some point and have a `reviewer` persona. If not,
   it falls back to a plain `--system` prompt automatically -- see the comment in

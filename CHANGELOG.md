@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Azure OpenAI CLI will be documented in this file.
+All notable changes to Hopper (formerly Azure OpenAI CLI) are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **docs(onboarding):** Follow one [install-to-first-answer path](README.md#first-run)
+  or use the existing direct [GitHub Copilot route](README.md#github-copilot).
+  Release and package guides now point to Hopper; `az-ai` is a compatibility
+  command in the same install, not a second release. (s04e35-the-first-answer)
 - **fix(docs):** S04E34 *The New Image Path* -- v2.4.0's container image is now also at
   `ghcr.io/schwartzkamel/hopper` (the same digest as at the old path, public, and its original attestation
   verifies by digest). The README, Dockerfile, verification guide, release runbook and tag policy name the current
@@ -2424,4 +2428,4 @@ corresponds to a shipped release.
 | Tag | State | Notes |
 |---|---|---|
 | [`v2.0.1`](#201--2026-04-21) | Attempted | Tagged on `039e6bd`; `docker-publish-v2` failed on AOT asset-graph mismatch. Superseded by v2.0.2. |
-| [`v2.0.3`](#203--2026-04-22--cancelled-release) | Cancelled — Docker-only | GHCR `2.0.3` is live; no GitHub Release. Superseded by v2.0.4. |
+| [`v2.0.3`](#203--2026-04-22) | Cancelled — Docker-only | GHCR `2.0.3` is live; no GitHub Release. Superseded by v2.0.4. |

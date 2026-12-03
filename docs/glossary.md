@@ -1,8 +1,9 @@
 # Project Glossary
 
-Plain-English definitions for the acronyms and shorthand the rest of the
-docs assume you know. New to the project? Start here. Future episodes
-append; this file is the single source of truth.
+Plain-English definitions for terms used in the Hopper docs. To try the
+released executable, start with [Install](../README.md#install) and
+[First run](../README.md#first-run). The old `az-ai` command is a
+compatibility name for Hopper, not a second release.
 
 > Maintained by Lloyd Braun (the junior dev who actually asked) and
 > seeded by Babu Bhatt during S02E08 "The Translation".
@@ -13,10 +14,22 @@ append; this file is the single source of truth.
 
 ### AOT
 
-Ahead-of-Time compilation. .NET 10 native AOT compiles the C# down to a
-single self-contained native binary, no runtime install required. We use
-it for fast cold start (~30 ms vs. ~250 ms for a JIT'd .NET app), which
-matters because the CLI is invoked once per Espanso/AHK expansion.
+Ahead-of-time compilation: the code is compiled for a specific operating
+system and processor before you run it. Hopper uses native AOT for fast
+startup. The release executable needs neither a .NET runtime installation
+nor the tools used to compile it.
+
+### API key
+
+A secret that authenticates a request to an application programming
+interface (API). `AZUREOPENAIAPI` holds the Azure OpenAI key. Use a
+[hidden prompt](prerequisites.md#quick-setup), not a command containing
+the key itself.
+
+### CLI
+
+Command-line interface. Here that is the `hopper` command you run in a
+terminal or script; `hopper --help` describes its options.
 
 ### Conventional Commits
 
@@ -26,7 +39,7 @@ ceiling. Accepted types: `feat`, `fix`, `docs`, `style`, `refactor`,
 `perf`, `test`, `build`, `ci`, `chore`, `bench`, `security`. Bodies
 explain the *why*; trailers carry provenance (notably the
 `Co-authored-by: Copilot` line for AI-assisted work). Full rule sheet
-in `.github/skills/commit.md`. Spec: <https://www.conventionalcommits.org>.
+in the [commit guide](../.github/skills/commit.md). Spec: <https://www.conventionalcommits.org>.
 
 ### CJK
 
@@ -35,12 +48,32 @@ occupy two terminal columns instead of one. Anything that aligns text in
 columns (help text, tables, the spinner clear-string) has to account for
 this or layout breaks.
 
+### Deployment name
+
+The name **you or your administrator gave a model deployment** on an
+Azure resource. If the catalog model is `gpt-4o` and you deployed it
+as `my-chat`, `AZUREOPENAIMODEL` should be `my-chat`. A Hopper *alias*
+is an optional local nickname for a deployment; it does not create one.
+
 ### DPAPI
 
-Data Protection API. The Windows-only credential encryption service.
-Bound to the current user account: data encrypted by user A on machine X
-cannot be decrypted by user B or by user A on machine Y. We use it to
-protect the API key on Windows. See `DpapiCredentialStore.cs`.
+Windows Data Protection API. The optional [PowerShell setup script](../scripts/setup-secrets.ps1)
+can use it to encrypt a file for the current Windows user and load the
+values through that user's PowerShell profile. The built-in `hopper --setup`
+wizard does **not** use DPAPI; it saves a plaintext `env` file.
+
+### Endpoint
+
+The address of a service. For Azure OpenAI, `AZUREOPENAIENDPOINT` is the
+HTTPS **resource URL**, such as `https://your-resource.openai.azure.com/`.
+Do not append an API operation or deployment path; Hopper builds the request.
+
+### GitHub Copilot
+
+A model provider Hopper can call using a GitHub credential, separately
+from an Azure key. Hopper talks to the Copilot API directly; you do not
+need the Copilot CLI or SDK. Normal chat still checks for an Azure
+endpoint and key before routing. See [Copilot setup](../README.md#github-copilot).
 
 ### i18n
 
@@ -62,40 +95,43 @@ the i18n hasn't been done first.
 
 ### libsecret
 
-The Linux secret-storage daemon (more precisely: the FreeDesktop
-Secret Service API, implemented by GNOME Keyring and bridged to
-KWallet). We talk to it via the `secret-tool` CLI when present;
-otherwise we fall back to a plaintext file with mode `0600`. See
-`SecretToolCredentialStore.cs`.
+A library for talking to a Linux desktop Secret Service such as GNOME
+Keyring. Installing libsecret or its `secret-tool` command does not change
+how Hopper stores keys. The built-in wizard writes plaintext; the optional
+[Unix helper](../scripts/setup-secrets.sh) offers file encryption with
+GnuPG, not libsecret.
 
 ### LOLBin
 
-Living Off the Land Binary. A trusted, pre-installed OS tool repurposed
-for a security-relevant job instead of shipping our own. We use this
-pattern for credential storage: `secret-tool` (Linux libsecret),
-`security` (macOS Keychain), and the DPAPI Win32 surface (Windows) are
-all LOLBins -- already on the box, already signed, already audited by
-the OS vendor. The trade-off is graceful fallback when the LOLBin is
-absent (headless Linux, minimal containers).
+Living off the land binary. An executable already on a machine that is
+reused for another task. The presence of system credential utilities is
+not evidence that Hopper uses them: see [where the wizard saves your key](prerequisites.md#where-the-wizard-saves-your-key).
 
 ### MCP
 
-Model Context Protocol. Anthropic's specification for how language
-models talk to external tools and context providers (filesystem, HTTP,
-databases, etc.) over a uniform JSON-RPC channel. Not yet implemented
-here; tracked as a future direction.
+Model Context Protocol. A common way for applications to expose tools
+to one another. Hopper can serve tools with `hopper mcp serve` or connect
+to an external tool server. See the [tool interoperation examples](use-cases-git-and-agent-interop.md).
+
+### PATH
+
+The list of directories your shell searches when you type a command. If
+you extracted Hopper but did not add its directory to `PATH`, run it from
+that folder as `./hopper` on Unix or `.\hopper.exe` in PowerShell.
 
 ### Preflight
 
-The local validation gate that must pass before any code commit. Four
-checks: `dotnet format --verify-no-changes`, `dotnet build -c Release`,
-`dotnet test`, and `bash tests/integration_tests.sh`. Wrapped as
-`make preflight`. Non-negotiable on any change to `*.cs`, `*.csproj`,
-`*.sln`, `*.editorconfig`, `.github/workflows/*.yml`, `Dockerfile`, or
-the integration test scripts. The skill file
-(`.github/skills/preflight.md`) exists because we already paid the
-lesson once -- commit `180d64f` skipped it and left `main` red for
-five consecutive CI runs.
+The checks a contributor runs before committing a code change. The
+`preflight` target in the [Makefile](../Makefile) runs formatting,
+documentation and script checks, a Release build, tests, and checks on
+evaluation data and the change report. It is not an install step.
+See the [contributor checklist](../CONTRIBUTING.md#the-preflight-gate).
+
+### Provider
+
+The service that receives a model request. The model's configured route
+determines the provider; choosing a model does not grant an account access
+to it. See [choosing a provider and model](../README.md#choosing-a-provider-and-model).
 
 ### RPM
 
@@ -120,16 +156,26 @@ dependency and version that went into a built artifact. Each release
 binary in this project ships with a CycloneDX 1.7 JSON SBOM so
 downstream consumers can feed it to their own scanners (Grype, Trivy,
 OSV) and verify supply-chain provenance against the build
-attestations. See `docs/verifying-releases.md`.
+attestations. See [Verifying releases](verifying-releases.md).
 
 ### SDK / runtime (.NET)
 
-Two different .NET installs. The **runtime** can execute pre-built
-`.dll` / `.exe` files but cannot compile them. The **SDK** ships the
-runtime plus the build tooling (`dotnet build`, `dotnet test`,
-`dotnet format`, the AOT compiler). This project requires the .NET 10
-**SDK** -- the runtime alone is not enough. End-users of an AOT-built
-binary need neither: the AOT artifact is self-contained.
+The **runtime** executes managed .NET applications. The **Software
+Development Kit (SDK)** includes the runtime plus tools such as `dotnet build`
+and `dotnet test`. You need the .NET 10 SDK to [work from source](onboarding.md#build-from-source),
+not to run the Hopper release.
+
+### SLO
+
+Service level objective. A target for behavior users can observe, such
+as the proportion of requests that complete within a given time.
+
+### stdin / stdout
+
+Standard input and standard output: the streams a command reads and
+writes. A pipe (`|`) connects one command's output to the next command's
+input. `hopper --raw` puts the reply on standard output without decoration
+or a trailing newline.
 
 ### SSRF
 
@@ -152,7 +198,19 @@ and OSV). Project page: <https://github.com/aquasecurity/trivy>.
 
 Tokens Per Minute. The other Azure OpenAI quota unit. Counts both
 prompt and completion tokens. The constraining quota is whichever of
-TPM or RPM you hit first. See `docs/cost/` for the per-model rates.
+TPM or RPM you hit first. See the [cost guide](cost-optimization.md).
+
+### WSL
+
+Windows Subsystem for Linux. A Linux shell running under WSL has its own
+home directory and environment. Settings for Linux Hopper there are not
+automatically settings for `hopper.exe` in native Windows PowerShell.
+
+### XDG_CONFIG_HOME
+
+An environment variable that overrides the usual `~/.config` directory on
+Unix. Hopper's setup wizard honors this when writing a file; its startup
+loader still looks for `~/.config/az-ai/env`. See [save and load paths](prerequisites.md#where-the-wizard-saves-your-key).
 
 ---
 
@@ -179,7 +237,7 @@ license. Statically linking or otherwise baking GPL code into your
 binary forces the binary as a whole to be offered under the GPL too,
 which means publishing your source under terms that let downstream
 users do the same. AGPL extends this trigger to network use, not just
-distribution. For a permissive CLI like `azure-openai-cli`, allowing a
+distribution. For a permissive CLI like Hopper, allowing a
 GPL-family package into the runtime closure would force a relicense or
 a removal -- which is why `docs/legal/license-audit.md` tracks GPL
 findings as release-blocking rather than as paperwork.
